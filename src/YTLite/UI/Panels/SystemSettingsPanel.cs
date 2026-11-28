@@ -1,0 +1,86 @@
+using YTLite.Core.Settings;
+using YTLite.UI.Controls;
+
+namespace YTLite.UI.Panels;
+
+/// <summary>
+/// System behavior, performance, storage cleanup, and keyboard shortcut reference panel.
+/// </summary>
+public sealed class SystemSettingsPanel : FlowLayoutPanel
+{
+    public SystemSettingsPanel(
+        AppSettings settings,
+        Action onSettingsChanged,
+        Action onTrimRam,
+        Action onOpenScreenshotsFolder,
+        Action onOpenExtensionsFolder,
+        Action onLogout)
+    {
+        FlowDirection = FlowDirection.TopDown;
+        WrapContents = false;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        BackColor = Theme.DrawerBg;
+
+        Controls.Add(PanelLayoutHelper.CreateSectionHeader(this, "Performa & Tampilan", 2));
+
+        AddToggle("Matikan Efek Berat", "Ambient mode, preview hover, & animasi UI", settings.DisableVisualBloat, v => settings.DisableVisualBloat = v);
+        AddToggle("Sembunyikan Sidebar Mini YouTube", "Rapikan sisi kiri agar fokus ke rail YTLite", settings.HideYouTubeMiniGuide, v => settings.HideYouTubeMiniGuide = v);
+        AddToggle("Minimize ke System Tray", "Audio tetap jalan saat jendela di-minimize", settings.MinimizeToTray, v => settings.MinimizeToTray = v);
+        AddToggle("Tombol X ke System Tray", "Klik X menyembunyikan jendela alih-alih keluar", settings.CloseToTray, v => settings.CloseToTray = v);
+
+        Controls.Add(PanelLayoutHelper.CreateDivider(this));
+        Controls.Add(PanelLayoutHelper.CreateSectionHeader(this, "Memori, Folder & Sesi Akun", 2));
+
+        var btnRam = PanelLayoutHelper.CreateButton(this, "Hemat RAM & Bersihkan Cache (Tetap Login)", VectorIcon.RamTrim, 306, 30);
+        btnRam.Click += (_, _) => onTrimRam();
+        Controls.Add(btnRam);
+
+        var btnShots = PanelLayoutHelper.CreateButton(this, "Buka Folder Screenshot", VectorIcon.Camera, 306, 30);
+        btnShots.Click += (_, _) => onOpenScreenshotsFolder();
+        Controls.Add(btnShots);
+
+        var btnExt = PanelLayoutHelper.CreateButton(this, "Buka Folder Ekstensi Kustom", VectorIcon.Settings, 306, 30);
+        btnExt.Click += (_, _) => onOpenExtensionsFolder();
+        Controls.Add(btnExt);
+
+        var btnLogout = PanelLayoutHelper.CreateButton(this, "Reset Sesi / Logout Total...", VectorIcon.Trash, 306, 30);
+        btnLogout.IsDangerHover = true;
+        btnLogout.Click += (_, _) => onLogout();
+        Controls.Add(btnLogout);
+
+        Controls.Add(PanelLayoutHelper.CreateDivider(this));
+        Controls.Add(PanelLayoutHelper.CreateSectionHeader(this, "Pintasan Keyboard Cepat", 2));
+
+        var shortcutBox = new Label
+        {
+            Text =
+                "Ctrl + K          Command Palette & Cari URL\n" +
+                "Ctrl + Shift + M  Mini-Player Always on Top\n" +
+                "Ctrl + Shift + T  Zen Mode (Sembunyikan Chrome)\n" +
+                "Ctrl + Shift + S  Screenshot Frame Video PNG\n" +
+                "Alt + Panah       Kembali / Maju Halaman\n" +
+                "F5                Muat Ulang Halaman",
+            AutoSize = false,
+            Size = LogicalToDeviceUnits(new Size(306, 114)),
+            BackColor = Theme.SurfaceBg,
+            ForeColor = Theme.TextSecondary,
+            Font = Theme.MonoFont(7.75f),
+            Padding = PanelLayoutHelper.ScalePadding(this, 10, 8, 10, 8),
+            Margin = PanelLayoutHelper.ScalePadding(this, 0, 2, 0, 4)
+        };
+        Controls.Add(shortcutBox);
+
+        void AddToggle(string title, string subtitle, bool initial, Action<bool> setter)
+        {
+            var (row, _) = PanelLayoutHelper.CreateToggleRow(
+                this,
+                title,
+                subtitle,
+                initial,
+                Theme.AccentRed,
+                v => { setter(v); onSettingsChanged(); });
+            Controls.Add(row);
+        }
+    }
+}

@@ -12,6 +12,7 @@ public sealed class CommandPaletteForm : Form
     private readonly IReadOnlyList<PaletteItem> _commands;
     private readonly IReadOnlyList<VideoBookmark> _bookmarks;
     private readonly Action<PaletteItem> _onExecute;
+    private readonly bool _isMusicMode;
 
     private readonly TextBox _searchBox;
     private readonly ListBox _resultsList;
@@ -21,11 +22,13 @@ public sealed class CommandPaletteForm : Form
     public CommandPaletteForm(
         IReadOnlyList<PaletteItem> commands,
         IReadOnlyList<VideoBookmark> bookmarks,
-        Action<PaletteItem> onExecute)
+        Action<PaletteItem> onExecute,
+        bool isMusicMode = false)
     {
         _commands = commands;
         _bookmarks = bookmarks;
         _onExecute = onExecute;
+        _isMusicMode = isMusicMode;
 
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
@@ -67,7 +70,9 @@ public sealed class CommandPaletteForm : Form
             BackColor = Theme.ChromeBg,
             ForeColor = Theme.TextPrimary,
             Font = Theme.UiFont(10.5f),
-            PlaceholderText = "Ketik perintah, bookmark, pencarian YouTube, atau tempel URL...",
+            PlaceholderText = _isMusicMode
+                ? "Ketik perintah, cari lagu YT Music, atau tempel URL..."
+                : "Ketik perintah, bookmark, pencarian YouTube, atau tempel URL...",
             Margin = new Padding(0)
         };
 
@@ -162,7 +167,7 @@ public sealed class CommandPaletteForm : Form
 
     private void RefreshResults()
     {
-        _currentMatches = CommandPaletteMatcher.Search(_searchBox.Text, _commands, _bookmarks);
+        _currentMatches = CommandPaletteMatcher.Search(_searchBox.Text, _commands, _bookmarks, _isMusicMode);
         _resultsList.BeginUpdate();
         _resultsList.Items.Clear();
         foreach (var item in _currentMatches)
@@ -231,7 +236,7 @@ public sealed class CommandPaletteForm : Form
         {
             PaletteItemKind.Bookmark => "BOOKMARK",
             PaletteItemKind.OpenUrl => "URL",
-            PaletteItemKind.SearchYouTube => "YOUTUBE",
+            PaletteItemKind.SearchYouTube => _isMusicMode ? "YT MUSIC" : "YOUTUBE",
             PaletteItemKind.Navigate => "NAVIGASI",
             _ => "PERINTAH"
         };

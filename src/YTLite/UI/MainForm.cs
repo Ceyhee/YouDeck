@@ -19,16 +19,6 @@ namespace YTLite.UI;
 /// </summary>
 public sealed class MainForm : Form
 {
-    private const string HomeUrl = "https://www.youtube.com";
-    private const string SubsUrl = "https://www.youtube.com/feed/subscriptions";
-    private const string HistoryUrl = "https://www.youtube.com/feed/history";
-    private const string WatchLaterUrl = "https://www.youtube.com/playlist?list=WL";
-
-    private const string MusicHomeUrl = "https://music.youtube.com";
-    private const string MusicExploreUrl = "https://music.youtube.com/explore";
-    private const string MusicLibraryUrl = "https://music.youtube.com/library";
-    private const string MusicLikedUrl = "https://music.youtube.com/playlist?list=LM";
-
     private readonly string _settingsPath;
     private readonly string _bookmarksPath;
     private readonly AppSettings _settings;
@@ -50,6 +40,7 @@ public sealed class MainForm : Form
     private readonly VectorIconButton _btnPalette;
     private readonly VectorIconButton _pillAdblock;
     private readonly VectorIconButton _pillCodec;
+    private readonly VectorIconButton _pillEq;
     private readonly VectorIconButton _pillRam;
     private readonly VectorIconButton _btnMiniPlayer;
     private readonly VectorIconButton _btnZen;
@@ -58,16 +49,12 @@ public sealed class MainForm : Form
     private readonly VectorIconButton _btnWinClose;
 
     private readonly Panel _leftRail;
-    private readonly Panel _railDivider;
     private readonly Dictionary<VectorIconButton, string> _railLabels = [];
-    private readonly VectorIconButton _railHome;
-    private readonly VectorIconButton _railSubs;
-    private readonly VectorIconButton _railHistory;
-    private readonly VectorIconButton _railWatchLater;
     private readonly VectorIconButton _railVideoFilters;
     private readonly VectorIconButton _railContentAdblock;
     private readonly VectorIconButton _railPlayerTools;
     private readonly VectorIconButton _railMusicStudio;
+    private readonly VectorIconButton _railMusicLyrics;
     private readonly VectorIconButton _railBookmarks;
     private readonly VectorIconButton _railSleepTimer;
     private readonly VectorIconButton _railAppearance;
@@ -94,6 +81,7 @@ public sealed class MainForm : Form
     private readonly System.Windows.Forms.Timer _idleTimer;
     private readonly System.Windows.Forms.Timer _sleepUiTimer;
     private readonly System.Windows.Forms.Timer _settingsDebounceTimer;
+    private readonly System.Windows.Forms.Timer _modeSwitchGuardTimer;
 
     private readonly EventWaitHandle? _activateEvent;
     private readonly CancellationTokenSource _activationCts = new();
@@ -103,9 +91,9 @@ public sealed class MainForm : Form
     private bool _explicitExit;
     private readonly ChromeRevealOverlayForm _chromeRevealOverlay;
     private readonly Dictionary<string, long> _lastHotkeyMs = new(StringComparer.Ordinal);
-    private AppWorkspaceMode _workspaceMode;
-    private string _lastYouTubeUrl = HomeUrl;
-    private string _lastMusicUrl = MusicHomeUrl;
+    private readonly WorkspaceModeCoordinator _modeCoordinator;
+    private AppWorkspaceMode ActiveWorkspaceMode => _modeCoordinator.ActiveMode;
+    private bool _isWebViewNavigating;
     private bool _isVideoFullscreen;
     private bool _isAppFullscreen;
     private bool IsAnyFullscreen => _isVideoFullscreen || _isAppFullscreen;
@@ -137,7 +125,7 @@ public sealed class MainForm : Form
         _settings = SettingsStore.Load(_settingsPath);
         _bookmarks = BookmarkStore.Load(_bookmarksPath);
         _lastCodecMode = _settings.CodecMode;
-        _workspaceMode = _settings.Music.StartupMode;
+        _modeCoordinator = new WorkspaceModeCoordinator(_settings.Music.StartupMode);
         Theme.Apply(_settings.Appearance);
         _appIcon = IconFactory.CreateAppIcon();
 
@@ -212,14 +200,15 @@ public sealed class MainForm : Form
         _modeSelector = new SegmentedSelector
         {
             Size = LogicalToDeviceUnits(new Size(146, 26)),
+            AutoSelectOnClick = false,
             Margin = ScalePadding(4, 1, 2, 0)
         };
         _modeSelector.SetOptions(
             [("youtube", "YouTube"), ("music", "YT Music")],
-            _workspaceMode == AppWorkspaceMode.YouTubeMusic ? "music" : "youtube");
-        _modeSelector.SelectionChanged += (_, key) =>
+            ActiveWorkspaceMode == AppWorkspaceMode.YouTubeMusic ? "music" : "youtube");
+        _modeSelector.OptionClicked += (_, key) =>
         {
-            SwitchWorkspaceMode(key == "music" ? AppWorkspaceMode.YouTubeMusic : AppWorkspaceMode.YouTube);
+            RequestWorkspaceModeSwitch(key == "music" ? AppWorkspaceMode.YouTubeMusic : AppWorkspaceMode.YouTube);
         };
         _toolTip.SetToolTip(_modeSelector, "Pindah cepat YouTube ↔ YouTube Music (Ctrl+1 / Ctrl+2)");
 
@@ -260,6 +249,7 @@ public sealed class MainForm : Form
 
         _pillAdblock = CreateTitlePill("Adblock • 0", VectorIcon.Shield, 98, "Aktif/nonaktifkan Adblock");
         _pillCodec = CreateTitlePill("VP9", VectorIcon.PlayerTools, 72, "Mode Codec Video (klik untuk ubah)");
+        _pillEq = CreateTitlePill("EQ Flat", VectorIcon.Equalizer, 84, "Studio 10-Band Equalizer & Musik");
         _pillRam = CreateTitlePill("RAM --", VectorIcon.RamTrim, 88, "Klik untuk Hemat RAM tanpa keluar akun");
         _btnMiniPlayer = CreateTitleIconButton(VectorIcon.MiniPlayer, 28, "Mini-Player Always-on-Top (Ctrl+Shift+M)");
         _btnZen = CreateTitleIconButton(VectorIcon.Zen, 28, "Mode Zen / Sembunyikan Toolbar (Ctrl+Shift+T • Arahkan mouse ke atas atau tekan Esc)");
@@ -271,6 +261,7 @@ public sealed class MainForm : Form
         _titleRightFlow.Controls.AddRange([
             _pillAdblock,
             _pillCodec,
+            _pillEq,
             _pillRam,
             _btnMiniPlayer,
             _btnZen,
@@ -309,37 +300,21 @@ public sealed class MainForm : Form
             BackColor = Color.Transparent
         };
 
-        _railHome = CreateRailButton(VectorIcon.Home, "Beranda", "Beranda YouTube");
-        _railSubs = CreateRailButton(VectorIcon.Subscriptions, "Subscription", "Subscription");
-        _railHistory = CreateRailButton(VectorIcon.History, "Histori", "Histori Tontonan");
-        _railWatchLater = CreateRailButton(VectorIcon.WatchLater, "Tonton Nanti", "Tonton Nanti");
-
-        _railDivider = new Panel
-        {
-            Size = new Size(LogicalToDeviceUnits(28), 1),
-            BackColor = Theme.BorderHairline,
-            Tag = ThemeBinder.RoleDivider,
-            Margin = ScalePadding(8, 4, 8, 4)
-        };
-
         _railVideoFilters = CreateRailButton(VectorIcon.VideoFilters, "Filter Video", "Studio Filter Video (Sharpen, Warna, Preset)");
         _railContentAdblock = CreateRailButton(VectorIcon.Shield, "Adblock & Konten", "Filter Konten, Keyword, uBlock Origin Lite & Adblock");
         _railPlayerTools = CreateRailButton(VectorIcon.PlayerTools, "Pemutar & Codec", "Pemutar, Codec 1080p/4K, Audio Booster & A-B Loop");
         _railMusicStudio = CreateRailButton(VectorIcon.Equalizer, "Musik & EQ", "Studio YT Music, Equalizer 10-Band & Lirik");
+        _railMusicLyrics = CreateRailButton(VectorIcon.Lyrics, "Lirik", "Buka Tab Lirik YouTube Music");
         _railBookmarks = CreateRailButton(VectorIcon.Bookmark, "Bookmark", "Bookmark & Catatan Timestamp Lokal");
         _railSleepTimer = CreateRailButton(VectorIcon.SleepTimer, "Sleep Timer", "Sleep Timer");
         _railAppearance = CreateRailButton(VectorIcon.Palette, "Tema & Layout", "Tema, Warna, Font & Modifikasi Layout");
 
         railTopFlow.Controls.AddRange([
-            _railHome,
-            _railSubs,
-            _railHistory,
-            _railWatchLater,
-            _railDivider,
             _railVideoFilters,
             _railContentAdblock,
             _railPlayerTools,
             _railMusicStudio,
+            _railMusicLyrics,
             _railBookmarks,
             _railSleepTimer,
             _railAppearance
@@ -388,7 +363,7 @@ public sealed class MainForm : Form
             onShuffle: () => _ = RunSafeAsync(() => _hostService.ExecuteCommandAsync("musicToggleShuffle"), "DockShuffle"),
             onRepeat: () => _ = RunSafeAsync(() => _hostService.ExecuteCommandAsync("musicToggleRepeat"), "DockRepeat"),
             onOpenLyrics: () => _ = RunSafeAsync(() => _hostService.ExecuteCommandAsync("musicOpenLyricsTab"), "DockLyrics"),
-            onOpenEq: () => ToggleDrawer("music-studio", "Studio YT Music & 10-Band EQ", _musicStudioPanel));
+            onOpenEq: OpenMusicStudioDrawer);
         _musicDockBar.SetEqIndicator(!_settings.AudioEq.IsNeutral);
 
         _toastOverlay = new ToastNotificationForm();
@@ -463,7 +438,6 @@ public sealed class MainForm : Form
                 UpdateMusicDockVisibility();
                 ScheduleDebouncedSettingsCommit();
             },
-            onSwitchToMusicMode: () => SwitchWorkspaceMode(AppWorkspaceMode.YouTubeMusic),
             onRunMusicCmd: cmd => RunSafeAsync(() => _hostService.ExecuteCommandAsync(cmd), $"MusicCmd:{cmd}"));
 
         _appearanceStudioPanel = new AppearanceStudioPanel(
@@ -580,9 +554,19 @@ public sealed class MainForm : Form
             await RunSafeAsync(() => ApplyFullSettingsAsync(reloadIfCodecChanged: false), "DebouncedFilterSave");
         };
 
+        _modeSwitchGuardTimer = new System.Windows.Forms.Timer { Interval = 1800 };
+        _modeSwitchGuardTimer.Tick += (_, _) =>
+        {
+            _modeSwitchGuardTimer.Stop();
+            if (!IsDisposed && _modeCoordinator.PendingMode is not null && !_isWebViewNavigating)
+            {
+                _modeCoordinator.CancelPendingAndSync(_hostService.Core?.Source);
+                ApplyWorkspaceModeChrome();
+            }
+        };
+
         WireEvents();
         ApplyLayoutChange(commitSettings: false);
-        UpdateNavigationRailForMode();
         UpdateBorderPadding();
         UpdateWindowMaxButtonIcon();
         UpdateStatusIndicators();
@@ -676,16 +660,15 @@ public sealed class MainForm : Form
 
     private VectorIconButton CreateTitlePill(string text, VectorIcon icon, int widthLogical, string tooltip)
     {
-        var btn = new VectorIconButton
+        var btn = ThemeBinder.BindFont(new VectorIconButton
         {
             Text = text,
             IconKind = icon,
             Size = LogicalToDeviceUnits(new Size(widthLogical, 26)),
             IconSizeLogical = 13,
             CornerRadiusLogical = 6,
-            Font = Theme.MonoFont(7.75f),
             Margin = ScalePadding(2, 1, 2, 0)
-        };
+        }, 7.75f, FontStyle.Regular, isMono: true);
         _toolTip.SetToolTip(btn, tooltip);
         return btn;
     }
@@ -754,10 +737,10 @@ public sealed class MainForm : Form
         openItem.Click += (_, _) => RestoreFromTrayAndFocus();
 
         var ytItem = new ToolStripMenuItem("Mode YouTube");
-        ytItem.Click += (_, _) => { RestoreFromTrayAndFocus(); SwitchWorkspaceMode(AppWorkspaceMode.YouTube); };
+        ytItem.Click += (_, _) => { RestoreFromTrayAndFocus(); RequestWorkspaceModeSwitch(AppWorkspaceMode.YouTube); };
 
         var ytmItem = new ToolStripMenuItem("Mode YT Music");
-        ytmItem.Click += (_, _) => { RestoreFromTrayAndFocus(); SwitchWorkspaceMode(AppWorkspaceMode.YouTubeMusic); };
+        ytmItem.Click += (_, _) => { RestoreFromTrayAndFocus(); RequestWorkspaceModeSwitch(AppWorkspaceMode.YouTubeMusic); };
 
         var playItem = new ToolStripMenuItem("Play / Pause Musik");
         playItem.Click += (_, _) => _ = RunSafeAsync(() => _hostService.ExecuteCommandAsync("musicTogglePlay"), "TrayPlayPause");
@@ -806,6 +789,15 @@ public sealed class MainForm : Form
     {
         HandleCreated += (_, _) => NativeWindowHelper.ApplyWindows11Chrome(Handle, !Theme.IsLightTheme, Theme.BorderHairline);
         Shown += async (_, _) => await RunSafeAsync(InitializeBrowserAsync, "InitializeBrowserAsync");
+        Activated += (_, _) =>
+        {
+            if (!IsDisposed && _modeCoordinator.PendingMode is not null && !_isWebViewNavigating)
+            {
+                _modeSwitchGuardTimer.Stop();
+                _modeSwitchGuardTimer.Interval = 220;
+                _modeSwitchGuardTimer.Start();
+            }
+        };
         Resize += OnFormResize;
         FormClosing += OnMainFormClosing;
 
@@ -822,6 +814,7 @@ public sealed class MainForm : Form
             FocusWebView();
         };
         _pillCodec.Click += (_, _) => ToggleDrawer("player-tools", "Pemutar, Codec & Audio", _playerToolsPanel);
+        _pillEq.Click += (_, _) => OpenMusicStudioDrawer();
         _pillRam.Click += async (_, _) => { await RunSafeAsync(TrimRamAsync, "PillTrimRam"); FocusWebView(); };
 
         _btnMiniPlayer.Click += async (_, _) => { await RunSafeAsync(ToggleMiniPlayerAsync, "ToggleMiniPlayer"); FocusWebView(); };
@@ -831,15 +824,14 @@ public sealed class MainForm : Form
         _btnWinMax.Click += (_, _) => ToggleMaximize();
         _btnWinClose.Click += (_, _) => Close();
 
-        _railHome.Click += (_, _) => { _hostService.Core?.Navigate(_workspaceMode == AppWorkspaceMode.YouTubeMusic ? MusicHomeUrl : HomeUrl); FocusWebView(); };
-        _railSubs.Click += (_, _) => { _hostService.Core?.Navigate(_workspaceMode == AppWorkspaceMode.YouTubeMusic ? MusicExploreUrl : SubsUrl); FocusWebView(); };
-        _railHistory.Click += (_, _) => { _hostService.Core?.Navigate(_workspaceMode == AppWorkspaceMode.YouTubeMusic ? MusicLibraryUrl : HistoryUrl); FocusWebView(); };
-        _railWatchLater.Click += (_, _) => { _hostService.Core?.Navigate(_workspaceMode == AppWorkspaceMode.YouTubeMusic ? MusicLikedUrl : WatchLaterUrl); FocusWebView(); };
-
         _railVideoFilters.Click += (_, _) => ToggleDrawer("video-filters", "Studio Filter Gambar Video", _videoFilterPanel);
-        _railContentAdblock.Click += (_, _) => ToggleDrawer("content-adblock", "Filter Konten & Adblock", _contentAdblockPanel);
+        _railContentAdblock.Click += (_, _) => ToggleDrawer(
+            "content-adblock",
+            ActiveWorkspaceMode == AppWorkspaceMode.YouTubeMusic ? "Adblock & uBlock Origin Lite" : "Filter Konten & Adblock",
+            _contentAdblockPanel);
         _railPlayerTools.Click += (_, _) => ToggleDrawer("player-tools", "Pemutar, Codec & Audio", _playerToolsPanel);
-        _railMusicStudio.Click += (_, _) => ToggleDrawer("music-studio", "Studio YT Music & 10-Band EQ", _musicStudioPanel);
+        _railMusicStudio.Click += (_, _) => OpenMusicStudioDrawer();
+        _railMusicLyrics.Click += (_, _) => _ = RunSafeAsync(() => _hostService.ExecuteCommandAsync("musicOpenLyricsTab"), "RailMusicLyrics");
         _railBookmarks.Click += (_, _) => ToggleDrawer("bookmarks", "Bookmark Timestamp Lokal", _bookmarksPanel);
         _railSleepTimer.Click += (_, _) => ToggleDrawer("sleep-timer", "Sleep Timer", _sleepTimerPanel);
         _railAppearance.Click += (_, _) => ToggleDrawer("appearance-studio", "Tema, Warna, Font & Layout", _appearanceStudioPanel);
@@ -848,6 +840,9 @@ public sealed class MainForm : Form
         _railRamTrim.Click += async (_, _) => { await RunSafeAsync(TrimRamAsync, "RailTrimRam"); FocusWebView(); };
         _railSettings.Click += (_, _) => ToggleDrawer("system-settings", "Pengaturan Sistem", _systemSettingsPanel);
     }
+
+    private void OpenMusicStudioDrawer() =>
+        ToggleDrawer("music-studio", "Studio YT Music & 10-Band EQ", _musicStudioPanel);
 
     private void ToggleDrawer(string panelId, string title, Control content)
     {
@@ -913,6 +908,15 @@ public sealed class MainForm : Form
                 }
             };
 
+            core.NavigationStarting += (_, _) =>
+            {
+                if (IsDisposed)
+                {
+                    return;
+                }
+                _isWebViewNavigating = true;
+            };
+
             core.SourceChanged += (_, _) =>
             {
                 if (IsDisposed)
@@ -928,28 +932,33 @@ public sealed class MainForm : Form
                     _playerToolsPanel.ClearAbLoopDisplay();
                 }
 
-                if (Uri.TryCreate(source, UriKind.Absolute, out var srcUri) &&
-                    UrlPolicy.IsYouTubeAppHost(srcUri.Host) &&
-                    !UrlPolicy.IsGoogleAuthHost(srcUri.Host))
+                if (_modeCoordinator.OnSourceCommitted(source))
                 {
-                    var isMusic = srcUri.Host.Equals("music.youtube.com", StringComparison.OrdinalIgnoreCase);
-                    if (isMusic)
-                    {
-                        _lastMusicUrl = source;
-                    }
-                    else
-                    {
-                        _lastYouTubeUrl = source;
-                    }
+                    _modeSwitchGuardTimer.Stop();
+                    ApplyWorkspaceModeChrome();
+                }
+                else
+                {
+                    SyncModeSelectorVisuals();
+                }
+            };
 
-                    var detected = isMusic ? AppWorkspaceMode.YouTubeMusic : AppWorkspaceMode.YouTube;
-                    if (detected != _workspaceMode)
-                    {
-                        _workspaceMode = detected;
-                        _modeSelector.SelectedKey = isMusic ? "music" : "youtube";
-                        UpdateNavigationRailForMode();
-                        UpdateMusicDockVisibility();
-                    }
+            core.NavigationCompleted += (_, _) =>
+            {
+                if (IsDisposed)
+                {
+                    return;
+                }
+
+                _isWebViewNavigating = false;
+                _modeSwitchGuardTimer.Stop();
+                if (_modeCoordinator.OnNavigationCompleted(core.Source))
+                {
+                    ApplyWorkspaceModeChrome();
+                }
+                else
+                {
+                    SyncModeSelectorVisuals();
                 }
             };
 
@@ -962,7 +971,9 @@ public sealed class MainForm : Form
                 _hostService.UBlockOriginDisplayName);
             UpdateStatusIndicators();
 
-            core.Navigate(_workspaceMode == AppWorkspaceMode.YouTubeMusic ? _lastMusicUrl : _lastYouTubeUrl);
+            core.Navigate(ActiveWorkspaceMode == AppWorkspaceMode.YouTubeMusic
+                ? _modeCoordinator.LastMusicUrl
+                : _modeCoordinator.LastYouTubeUrl);
 
             _ramTimer.Start();
             _idleTimer.Start();
@@ -1268,11 +1279,11 @@ public sealed class MainForm : Form
                 return true;
 
             case "SwitchYouTube":
-                SwitchWorkspaceMode(AppWorkspaceMode.YouTube);
+                RequestWorkspaceModeSwitch(AppWorkspaceMode.YouTube);
                 return true;
 
             case "SwitchMusic":
-                SwitchWorkspaceMode(AppWorkspaceMode.YouTubeMusic);
+                RequestWorkspaceModeSwitch(AppWorkspaceMode.YouTubeMusic);
                 return true;
 
             case "MusicPlayPause":
@@ -1373,6 +1384,11 @@ public sealed class MainForm : Form
             _ => "VP9"
         };
 
+        var eqActive = !_settings.AudioEq.IsNeutral;
+        _pillEq.IsActive = eqActive;
+        _pillEq.Text = eqActive ? "EQ ON" : "EQ Flat";
+        _pillEq.StatusDotColor = eqActive ? Theme.AccentGreen : null;
+
         UpdateRailActiveStates();
     }
 
@@ -1404,78 +1420,132 @@ public sealed class MainForm : Form
         _railSettings.IsActive = activeId == "system-settings";
     }
 
-    private void SwitchWorkspaceMode(AppWorkspaceMode targetMode)
+    private void RequestWorkspaceModeSwitch(AppWorkspaceMode targetMode)
     {
-        var currentSource = _hostService.Core?.Source;
-        if (!string.IsNullOrWhiteSpace(currentSource) &&
-            Uri.TryCreate(currentSource, UriKind.Absolute, out var curUri) &&
-            UrlPolicy.IsYouTubeAppHost(curUri.Host) &&
-            !UrlPolicy.IsGoogleAuthHost(curUri.Host))
+        if (_isMiniPlayer && targetMode == AppWorkspaceMode.YouTubeMusic)
         {
-            if (_workspaceMode == AppWorkspaceMode.YouTubeMusic)
+            _ = RunSafeAsync(async () =>
             {
-                _lastMusicUrl = currentSource;
-            }
-            else
-            {
-                _lastYouTubeUrl = currentSource;
-            }
+                await ToggleMiniPlayerAsync();
+                RequestWorkspaceModeSwitch(AppWorkspaceMode.YouTubeMusic);
+            }, "ExitMiniBeforeMusic");
+            return;
         }
 
-        _workspaceMode = targetMode;
-        _modeSelector.SelectedKey = targetMode == AppWorkspaceMode.YouTubeMusic ? "music" : "youtube";
-        UpdateNavigationRailForMode();
-        UpdateMusicDockVisibility();
+        var decision = _modeCoordinator.RequestSwitch(targetMode, _hostService.Core?.Source);
+        SyncModeSelectorVisuals();
 
-        var url = targetMode == AppWorkspaceMode.YouTubeMusic ? _lastMusicUrl : _lastYouTubeUrl;
-        _hostService.Core?.Navigate(url);
-        FocusWebView();
+        switch (decision.Kind)
+        {
+            case WorkspaceSwitchKind.AbortPendingNavigation:
+                _modeSwitchGuardTimer.Stop();
+                try
+                {
+                    _hostService.Core?.Stop();
+                }
+                catch
+                {
+                    // Ignore stop failures when no navigation is active.
+                }
+                ApplyWorkspaceModeChrome();
+                FocusWebView();
+                break;
+
+            case WorkspaceSwitchKind.NoOpSyncOnly:
+                _modeSwitchGuardTimer.Stop();
+                ApplyWorkspaceModeChrome();
+                FocusWebView();
+                break;
+
+            case WorkspaceSwitchKind.Navigate when decision.TargetUrl is not null:
+                if (_hostService.Core is null)
+                {
+                    _modeCoordinator.OnSourceCommitted(decision.TargetUrl);
+                    ApplyWorkspaceModeChrome();
+                    return;
+                }
+
+                _modeSwitchGuardTimer.Stop();
+                _modeSwitchGuardTimer.Interval = 1800;
+                _modeSwitchGuardTimer.Start();
+                _hostService.Core.Navigate(decision.TargetUrl);
+                FocusWebView();
+                break;
+        }
     }
 
-    private void UpdateNavigationRailForMode()
+    private void SyncModeSelectorVisuals()
     {
-        if (_workspaceMode == AppWorkspaceMode.YouTubeMusic)
+        _modeSelector.SelectedKey = ActiveWorkspaceMode == AppWorkspaceMode.YouTubeMusic ? "music" : "youtube";
+        _modeSelector.PendingKey = _modeCoordinator.PendingMode switch
         {
-            _railHome.IconKind = VectorIcon.MusicNote;
-            _railSubs.IconKind = VectorIcon.Explore;
-            _railHistory.IconKind = VectorIcon.Library;
-            _railWatchLater.IconKind = VectorIcon.LikedSongs;
+            AppWorkspaceMode.YouTubeMusic => "music",
+            AppWorkspaceMode.YouTube => "youtube",
+            _ => null
+        };
+    }
 
-            _railLabels[_railHome] = "Musik";
-            _railLabels[_railSubs] = "Eksplorasi";
-            _railLabels[_railHistory] = "Koleksi";
-            _railLabels[_railWatchLater] = "Disukai";
-
-            _toolTip.SetToolTip(_railHome, "Beranda YouTube Music");
-            _toolTip.SetToolTip(_railSubs, "Eksplorasi Musik");
-            _toolTip.SetToolTip(_railHistory, "Koleksi & Playlist");
-            _toolTip.SetToolTip(_railWatchLater, "Lagu Disukai");
-        }
-        else
+    private void ApplyWorkspaceModeChrome()
+    {
+        SuspendLayout();
+        try
         {
-            _railHome.IconKind = VectorIcon.Home;
-            _railSubs.IconKind = VectorIcon.Subscriptions;
-            _railHistory.IconKind = VectorIcon.History;
-            _railWatchLater.IconKind = VectorIcon.WatchLater;
-
-            _railLabels[_railHome] = "Beranda";
-            _railLabels[_railSubs] = "Subscription";
-            _railLabels[_railHistory] = "Histori";
-            _railLabels[_railWatchLater] = "Tonton Nanti";
-
-            _toolTip.SetToolTip(_railHome, "Beranda YouTube");
-            _toolTip.SetToolTip(_railSubs, "Subscription");
-            _toolTip.SetToolTip(_railHistory, "Histori Tontonan");
-            _toolTip.SetToolTip(_railWatchLater, "Tonton Nanti");
+            ApplyWorkspaceModeChromeCore();
         }
-
-        if (_settings.Appearance.RailExpanded)
+        finally
         {
-            _railHome.Text = _railLabels[_railHome];
-            _railSubs.Text = _railLabels[_railSubs];
-            _railHistory.Text = _railLabels[_railHistory];
-            _railWatchLater.Text = _railLabels[_railWatchLater];
+            ResumeLayout(performLayout: true);
         }
+    }
+
+    private void ApplyWorkspaceModeChromeCore()
+    {
+        SyncModeSelectorVisuals();
+        var isMusic = ActiveWorkspaceMode == AppWorkspaceMode.YouTubeMusic;
+
+        if (isMusic && _drawerHost.ActivePanelId is "video-filters" or "player-tools" or "bookmarks")
+        {
+            _drawerHost.CloseDrawer();
+        }
+        else if (!isMusic && _drawerHost.ActivePanelId is "music-studio")
+        {
+            _drawerHost.CloseDrawer();
+        }
+
+        _railVideoFilters.Visible = !isMusic;
+        _railPlayerTools.Visible = !isMusic;
+        _railBookmarks.Visible = !isMusic;
+        _railScreenshot.Visible = !isMusic;
+        _railMusicStudio.Visible = isMusic;
+        _railMusicLyrics.Visible = isMusic;
+
+        _railLabels[_railContentAdblock] = isMusic ? "Adblock" : "Adblock & Konten";
+        _railContentAdblock.Text = _settings.Appearance.RailExpanded ? _railLabels[_railContentAdblock] : string.Empty;
+        _toolTip.SetToolTip(
+            _railContentAdblock,
+            isMusic
+                ? "Pemblokir Iklan & uBlock Origin Lite"
+                : "Filter Konten, Keyword, uBlock Origin Lite & Adblock");
+
+        var showPills = _settings.Appearance.ShowStatusPills && !_isMiniPlayer;
+        _pillAdblock.Visible = showPills;
+        _pillCodec.Visible = showPills && !isMusic;
+        _pillEq.Visible = showPills && isMusic;
+        _pillRam.Visible = showPills;
+        _btnMiniPlayer.Visible = !isMusic || _isMiniPlayer;
+
+        _toolTip.SetToolTip(
+            _btnPalette,
+            isMusic
+                ? "Buka Command Palette, cari YT Music, atau tempel URL (Ctrl+K)"
+                : "Buka Command Palette, cari YouTube, atau tempel URL (Ctrl+K)");
+
+        _contentAdblockPanel.SetWorkspaceMode(ActiveWorkspaceMode);
+        _appearanceStudioPanel.SetWorkspaceMode(ActiveWorkspaceMode);
+        _sleepTimerPanel.SetWorkspaceMode(ActiveWorkspaceMode);
+
+        UpdateMusicDockVisibility();
+        UpdateStatusIndicators();
     }
 
     private void ApplyThemeAndFontChange(bool commitSettings)
@@ -1500,6 +1570,10 @@ public sealed class MainForm : Form
         }
 
         ThemeBinder.RefreshTree(this);
+        _chromeRevealOverlay.RefreshTheme();
+        _contentAdblockPanel.RefreshTheme();
+        _playerToolsPanel.RefreshTheme();
+        _sleepTimerPanel.RefreshStatus();
         _brandBox.Invalidate();
         UpdateStatusIndicators();
         _ = RunSafeAsync(() => _hostService.ApplyLiveAppearanceOnlyAsync(_settings), "ApplyThemePageCss");
@@ -1523,10 +1597,6 @@ public sealed class MainForm : Form
                 _titleBar.Padding = GetTitleBarPaddingForDensity();
             }
 
-            var showPills = ap.ShowStatusPills && !_isMiniPlayer;
-            _pillAdblock.Visible = showPills;
-            _pillCodec.Visible = showPills;
-            _pillRam.Visible = showPills;
             _modeSelector.Visible = !_isMiniPlayer;
 
             var showRail = ap.RailPosition != RailPosition.Hidden && !hideChrome && !_isMiniPlayer;
@@ -1535,7 +1605,6 @@ public sealed class MainForm : Form
             {
                 _leftRail.Dock = ap.RailPosition == RailPosition.Right ? DockStyle.Right : DockStyle.Left;
                 _leftRail.Width = LogicalToDeviceUnits(ap.RailExpanded ? 168 : 52);
-                _railDivider.Width = LogicalToDeviceUnits(ap.RailExpanded ? 140 : 28);
                 foreach (var kv in _railLabels)
                 {
                     kv.Key.Text = ap.RailExpanded ? kv.Value : string.Empty;
@@ -1548,7 +1617,7 @@ public sealed class MainForm : Form
                 ap.DrawerSide == DrawerDockSide.Left ? DockStyle.Left : DockStyle.Right,
                 ap.DrawerWidth);
 
-            UpdateMusicDockVisibility();
+            ApplyWorkspaceModeChromeCore();
         }
         finally
         {
@@ -1564,7 +1633,7 @@ public sealed class MainForm : Form
     private void UpdateMusicDockVisibility()
     {
         _musicDockBar.Visible =
-            _workspaceMode == AppWorkspaceMode.YouTubeMusic &&
+            ActiveWorkspaceMode == AppWorkspaceMode.YouTubeMusic &&
             _settings.Music.ShowMusicDockBar &&
             !IsAnyFullscreen &&
             !_isZenMode &&
@@ -1589,7 +1658,7 @@ public sealed class MainForm : Form
 
     private async Task ToggleMiniPlayerAsync()
     {
-        if (IsAnyFullscreen)
+        if (IsAnyFullscreen || (!_isMiniPlayer && ActiveWorkspaceMode == AppWorkspaceMode.YouTubeMusic))
         {
             return;
         }
@@ -1603,6 +1672,8 @@ public sealed class MainForm : Form
             if (_isZenMode)
             {
                 _isZenMode = false;
+                _btnZen.IsActive = false;
+                _chromeRevealOverlay.StopMonitoring();
                 _titleBar.Visible = true;
             }
 
@@ -1616,6 +1687,7 @@ public sealed class MainForm : Form
             _btnPalette.Visible = false;
             _pillAdblock.Visible = false;
             _pillCodec.Visible = false;
+            _pillEq.Visible = false;
             _pillRam.Visible = false;
             _btnZen.Visible = false;
             _btnWinMax.Visible = false;
@@ -1914,8 +1986,9 @@ public sealed class MainForm : Form
         _paletteOpen = true;
         try
         {
+            var isMusic = ActiveWorkspaceMode == AppWorkspaceMode.YouTubeMusic;
             var commands = BuildPaletteCommands();
-            using var palette = new CommandPaletteForm(commands, _bookmarks, ExecutePaletteItem);
+            using var palette = new CommandPaletteForm(commands, _bookmarks, ExecutePaletteItem, isMusicMode: isMusic);
             palette.ShowDialog(this);
         }
         finally
@@ -1925,35 +1998,41 @@ public sealed class MainForm : Form
         }
     }
 
-    private IReadOnlyList<PaletteItem> BuildPaletteCommands() =>
-    [
-        new("mode.yt", "Mode YouTube (Video)", "Pindah ke antarmuka utama YouTube (Ctrl+1)", PaletteItemKind.Command, "cmd:mode-youtube"),
-        new("mode.ytm", "Mode YouTube Music", "Pindah ke pemutar & library YouTube Music (Ctrl+2)", PaletteItemKind.Command, "cmd:mode-music"),
-        new("nav.home", "Beranda YouTube", "Buka halaman utama YouTube", PaletteItemKind.Navigate, HomeUrl),
-        new("nav.ytm", "Beranda YouTube Music", "Buka music.youtube.com", PaletteItemKind.Navigate, MusicHomeUrl),
-        new("nav.subs", "Subscription", "Feed channel yang diikuti", PaletteItemKind.Navigate, SubsUrl),
-        new("nav.history", "Histori Tontonan", "Lihat video yang pernah ditonton", PaletteItemKind.Navigate, HistoryUrl),
-        new("nav.wl", "Tonton Nanti (Watch Later)", "Playlist Watch Later", PaletteItemKind.Navigate, WatchLaterUrl),
-        new("nav.likedm", "Lagu Disukai (YT Music)", "Playlist lagu yang disukai", PaletteItemKind.Navigate, MusicLikedUrl),
-        new("panel.ap", "Tema, Warna, Font & Layout", "Ubah tema preset/kustom, font, posisi rail/drawer & grid", PaletteItemKind.Command, "panel:appearance-studio"),
-        new("panel.ym", "Studio YT Music & 10-Band EQ", "Equalizer 10-band, kompresor, lirik & fitur musik", PaletteItemKind.Command, "panel:music-studio"),
-        new("panel.vf", "Studio Filter Gambar Video", "Sharpen HD, brightness, contrast, gamma, preset", PaletteItemKind.Command, "panel:video-filters"),
-        new("panel.cf", "Filter Konten, Keyword & Adblock", "Shorts, SponsorBlock, blokir keyword/channel, CSS", PaletteItemKind.Command, "panel:content-adblock"),
-        new("panel.pt", "Pemutar, Codec (VP9/AV1/H.264) & Booster", "Perbaiki kualitas 1080p, Volume 300%, speed, A-B loop", PaletteItemKind.Command, "panel:player-tools"),
-        new("panel.bm", "Bookmark Timestamp Lokal", "Simpan & buka bookmark video lokal", PaletteItemKind.Command, "panel:bookmarks"),
-        new("panel.sleep", "Sleep Timer", "Atur timer pause otomatis atau tutup aplikasi", PaletteItemKind.Command, "panel:sleep-timer"),
-        new("panel.sys", "Pengaturan Sistem", "Efek berat, tray, folder, logout", PaletteItemKind.Command, "panel:system-settings"),
-        new("cmd.mplay", "Musik: Play / Pause", "Alt+Shift+P", PaletteItemKind.Command, "cmd:music-play"),
-        new("cmd.mnext", "Musik: Lagu Berikutnya", "Alt+Shift+Panah Kanan", PaletteItemKind.Command, "cmd:music-next"),
-        new("cmd.mlyrics", "Musik: Buka Tab Lirik", "Tampilkan lirik di YouTube Music", PaletteItemKind.Command, "cmd:music-lyrics"),
-        new("cmd.adblock", "Toggle Adblock", "Aktif/nonaktifkan pemblokir iklan & uBlock", PaletteItemKind.Command, "cmd:toggle-adblock"),
-        new("cmd.ublock", "Buka Dashboard uBlock Origin Lite", "Kelola filter & aturan resmi uBlock Origin MV3", PaletteItemKind.Command, "cmd:ublock-dashboard"),
-        new("cmd.fullscreen", "Toggle Fullscreen (Layar Penuh)", "F11 / Esc untuk keluar", PaletteItemKind.Command, "cmd:fullscreen"),
-        new("cmd.mini", "Toggle Mini-Player Always-on-Top", "Ctrl+Shift+M", PaletteItemKind.Command, "cmd:mini-player"),
-        new("cmd.zen", "Toggle Zen Mode", "Sembunyikan chrome UI (Ctrl+Shift+T)", PaletteItemKind.Command, "cmd:zen-mode"),
-        new("cmd.shot", "Screenshot Frame Video PNG", "Ctrl+Shift+S", PaletteItemKind.Command, "cmd:screenshot"),
-        new("cmd.ram", "Hemat RAM Sekarang", "Bersihkan cache tanpa keluar akun", PaletteItemKind.Command, "cmd:trim-ram")
-    ];
+    private IReadOnlyList<PaletteItem> BuildPaletteCommands()
+    {
+        var isMusic = ActiveWorkspaceMode == AppWorkspaceMode.YouTubeMusic;
+        var items = new List<PaletteItem>();
+
+        if (isMusic)
+        {
+            items.Add(new("mode.yt", "Mode YouTube (Video)", "Pindah ke antarmuka utama YouTube (Ctrl+1)", PaletteItemKind.Command, "cmd:mode-youtube"));
+            items.Add(new("panel.ym", "Studio YT Music & 10-Band EQ", "Equalizer 10-band, kompresor, lirik & fitur musik", PaletteItemKind.Command, "panel:music-studio"));
+            items.Add(new("cmd.mplay", "Musik: Play / Pause", "Alt+Shift+P", PaletteItemKind.Command, "cmd:music-play"));
+            items.Add(new("cmd.mnext", "Musik: Lagu Berikutnya", "Alt+Shift+Panah Kanan", PaletteItemKind.Command, "cmd:music-next"));
+            items.Add(new("cmd.mlyrics", "Musik: Buka Tab Lirik", "Tampilkan lirik di YouTube Music", PaletteItemKind.Command, "cmd:music-lyrics"));
+        }
+        else
+        {
+            items.Add(new("mode.ytm", "Mode YouTube Music", "Pindah ke pemutar & library YouTube Music (Ctrl+2)", PaletteItemKind.Command, "cmd:mode-music"));
+            items.Add(new("panel.vf", "Studio Filter Gambar Video", "Sharpen HD, brightness, contrast, gamma, preset", PaletteItemKind.Command, "panel:video-filters"));
+            items.Add(new("panel.pt", "Pemutar, Codec (VP9/AV1/H.264) & Booster", "Perbaiki kualitas 1080p, Volume 300%, speed, A-B loop", PaletteItemKind.Command, "panel:player-tools"));
+            items.Add(new("panel.bm", "Bookmark Timestamp Lokal", "Simpan & buka bookmark video lokal", PaletteItemKind.Command, "panel:bookmarks"));
+            items.Add(new("cmd.mini", "Toggle Mini-Player Always-on-Top", "Ctrl+Shift+M", PaletteItemKind.Command, "cmd:mini-player"));
+            items.Add(new("cmd.shot", "Screenshot Frame Video PNG", "Ctrl+Shift+S", PaletteItemKind.Command, "cmd:screenshot"));
+        }
+
+        items.Add(new("panel.cf", isMusic ? "Adblock & uBlock Origin Lite" : "Filter Konten, Keyword & Adblock", isMusic ? "Pemblokir iklan, uBlock MV3 & CSS kustom" : "Shorts, SponsorBlock, blokir keyword/channel, CSS", PaletteItemKind.Command, "panel:content-adblock"));
+        items.Add(new("panel.ap", "Tema, Warna, Font & Layout", "Ubah tema preset/kustom, font, posisi panel & layout", PaletteItemKind.Command, "panel:appearance-studio"));
+        items.Add(new("panel.sleep", "Sleep Timer", "Atur timer pause otomatis atau tutup aplikasi", PaletteItemKind.Command, "panel:sleep-timer"));
+        items.Add(new("panel.sys", "Pengaturan Sistem", "Efek berat, tray, folder, logout", PaletteItemKind.Command, "panel:system-settings"));
+        items.Add(new("cmd.adblock", "Toggle Adblock", "Aktif/nonaktifkan pemblokir iklan & uBlock", PaletteItemKind.Command, "cmd:toggle-adblock"));
+        items.Add(new("cmd.ublock", "Buka Dashboard uBlock Origin Lite", "Kelola filter & aturan resmi uBlock Origin MV3", PaletteItemKind.Command, "cmd:ublock-dashboard"));
+        items.Add(new("cmd.fullscreen", "Toggle Fullscreen (Layar Penuh)", "F11 / Esc untuk keluar", PaletteItemKind.Command, "cmd:fullscreen"));
+        items.Add(new("cmd.zen", "Toggle Zen Mode", "Sembunyikan chrome UI (Ctrl+Shift+T)", PaletteItemKind.Command, "cmd:zen-mode"));
+        items.Add(new("cmd.ram", "Hemat RAM Sekarang", "Bersihkan cache tanpa keluar akun", PaletteItemKind.Command, "cmd:trim-ram"));
+
+        return items;
+    }
 
     private void ExecutePaletteItem(PaletteItem item)
     {
@@ -1969,10 +2048,10 @@ public sealed class MainForm : Form
             case PaletteItemKind.Command:
                 switch (item.Payload)
                 {
-                    case "cmd:mode-youtube": SwitchWorkspaceMode(AppWorkspaceMode.YouTube); break;
-                    case "cmd:mode-music": SwitchWorkspaceMode(AppWorkspaceMode.YouTubeMusic); break;
+                    case "cmd:mode-youtube": RequestWorkspaceModeSwitch(AppWorkspaceMode.YouTube); break;
+                    case "cmd:mode-music": RequestWorkspaceModeSwitch(AppWorkspaceMode.YouTubeMusic); break;
                     case "panel:appearance-studio": ToggleDrawer("appearance-studio", "Tema, Warna, Font & Layout", _appearanceStudioPanel); break;
-                    case "panel:music-studio": ToggleDrawer("music-studio", "Studio YT Music & 10-Band EQ", _musicStudioPanel); break;
+                    case "panel:music-studio": OpenMusicStudioDrawer(); break;
                     case "panel:video-filters": ToggleDrawer("video-filters", "Studio Filter Gambar Video", _videoFilterPanel); break;
                     case "panel:content-adblock": ToggleDrawer("content-adblock", "Filter Konten & Adblock", _contentAdblockPanel); break;
                     case "panel:player-tools": ToggleDrawer("player-tools", "Pemutar, Codec & Audio", _playerToolsPanel); break;
@@ -2111,6 +2190,7 @@ public sealed class MainForm : Form
         _idleTimer.Stop();
         _sleepUiTimer.Stop();
         _settingsDebounceTimer.Stop();
+        _modeSwitchGuardTimer.Stop();
         _activationCts.Cancel();
         _trayIcon.Visible = false;
     }
@@ -2310,6 +2390,7 @@ public sealed class MainForm : Form
             _idleTimer.Dispose();
             _sleepUiTimer.Dispose();
             _settingsDebounceTimer.Dispose();
+            _modeSwitchGuardTimer.Dispose();
             _trayIcon.Dispose();
             _chromeRevealOverlay.Dispose();
             _toastOverlay.Dispose();

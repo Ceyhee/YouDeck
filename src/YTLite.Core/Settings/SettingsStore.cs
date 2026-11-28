@@ -130,6 +130,14 @@ public static class SettingsStore
             {
                 settings.SponsorBlock.Enabled = sbEnabled;
             }
+
+            var hasV31Migration = TryGetInt32IgnoreCase(root, "SettingsVersion", out var ver) &&
+                                  ver >= AppSettings.CurrentSettingsVersion;
+            if (!hasV31Migration)
+            {
+                settings.HideYouTubeMiniGuide = false;
+            }
+            settings.SettingsVersion = AppSettings.CurrentSettingsVersion;
         }
 
         settings.VolumeBoostPercent = Math.Clamp(settings.VolumeBoostPercent, 100, 300);
@@ -198,6 +206,22 @@ public static class SettingsStore
             }
         }
         value = false;
+        return false;
+    }
+
+    private static bool TryGetInt32IgnoreCase(JsonElement obj, string name, out int value)
+    {
+        foreach (var prop in obj.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase) &&
+                prop.Value.ValueKind == JsonValueKind.Number &&
+                prop.Value.TryGetInt32(out var parsed))
+            {
+                value = parsed;
+                return true;
+            }
+        }
+        value = 0;
         return false;
     }
 

@@ -55,17 +55,16 @@ public sealed class ChromeRevealOverlayForm : Form
             Padding = new Padding(0)
         };
 
-        _btnRestore = new VectorIconButton
+        _btnRestore = ThemeBinder.BindFont(new VectorIconButton
         {
             Text = "Keluar Fullscreen (Esc)",
             IconKind = VectorIcon.Zen,
             Size = LogicalToDeviceUnits(new Size(208, 26)),
             IconSizeLogical = 13,
             CornerRadiusLogical = 6,
-            Font = Theme.UiFont(8.25f, FontStyle.Bold),
             ShowBorder = true,
             Margin = new Padding(0, 0, LogicalToDeviceUnits(4), 0)
-        };
+        }, 8.25f, FontStyle.Bold);
         _btnRestore.Click += (_, _) => _onExitMode();
         _toolTip.SetToolTip(_btnRestore, "Keluar Fullscreen / Tampilkan Toolbar (Esc atau F11)");
 
@@ -97,10 +96,26 @@ public sealed class ChromeRevealOverlayForm : Form
         flow.Controls.AddRange([_btnRestore, _btnMinimize, _btnClose]);
         Controls.Add(flow);
 
-        HandleCreated += (_, _) => NativeWindowHelper.ApplyWindows11Chrome(Handle);
+        HandleCreated += (_, _) => NativeWindowHelper.ApplyWindows11Chrome(Handle, !Theme.IsLightTheme, Theme.BorderSubtle);
 
         _pollTimer = new System.Windows.Forms.Timer { Interval = 100 };
         _pollTimer.Tick += OnPollTick;
+    }
+
+    public void RefreshTheme()
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+        BackColor = Theme.ChromeBg;
+        ForeColor = Theme.TextPrimary;
+        ThemeBinder.RefreshTree(this);
+        if (IsHandleCreated)
+        {
+            NativeWindowHelper.ApplyWindows11Chrome(Handle, !Theme.IsLightTheme, Theme.BorderSubtle);
+        }
+        Invalidate(true);
     }
 
     protected override bool ShowWithoutActivation => true;

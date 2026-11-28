@@ -619,6 +619,20 @@
     return Boolean(activeVideoId) && Boolean(hasMainVideo) && Boolean(isTargetMainVideo) && !isAdShowing;
   }
 
+  function shouldApplyDefaultPlaybackSpeed(isMusicHost) {
+    return !isMusicHost;
+  }
+
+  function resolveEndedMediaId(activeVideoId, isMusicHost, musicTitle) {
+    if (typeof activeVideoId === "string" && activeVideoId.trim() !== "") {
+      return activeVideoId;
+    }
+    if (isMusicHost && typeof musicTitle === "string" && musicTitle.trim() !== "") {
+      return "ytmusic-track";
+    }
+    return null;
+  }
+
   function classifyHostHotkey(key, code, ctrlKey, shiftKey, altKey) {
     if (key === "F11" && !ctrlKey && !altKey) {
       return "F11";
@@ -667,6 +681,8 @@
     clampPlaybackSpeed,
     isValidAbLoop,
     shouldTriggerVideoEnded,
+    shouldApplyDefaultPlaybackSpeed,
+    resolveEndedMediaId,
     classifyHostHotkey
   };
 

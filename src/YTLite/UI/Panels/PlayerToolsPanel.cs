@@ -244,14 +244,13 @@ public sealed class PlayerToolsPanel : FlowLayoutPanel
         abRow.Controls.AddRange([btnSetA, btnSetB, btnClearAb]);
         Controls.Add(abRow);
 
-        _abStatusLabel = new Label
+        _abStatusLabel = ThemeBinder.BindFont(new Label
         {
             Text = "Loop: Nonaktif",
             AutoSize = true,
             ForeColor = Theme.TextSecondary,
-            Font = Theme.MonoFont(8f),
             Margin = PanelLayoutHelper.ScalePadding(this, 0, 2, 0, 6)
-        };
+        }, 8f, FontStyle.Regular, isMono: true);
         Controls.Add(_abStatusLabel);
 
         Controls.Add(PanelLayoutHelper.CreateDivider(this));
@@ -307,6 +306,8 @@ public sealed class PlayerToolsPanel : FlowLayoutPanel
             _ => "Seimbang: 1080p/4K tajam pakai VP9 hardware, blokir AV1 berat. Reload saat diganti."
         };
     }
+
+    public void RefreshTheme() => UpdateAbStatus();
 
     public void ClearAbLoopDisplay()
     {

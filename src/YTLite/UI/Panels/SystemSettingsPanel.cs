@@ -8,6 +8,9 @@ namespace YTLite.UI.Panels;
 /// </summary>
 public sealed class SystemSettingsPanel : FlowLayoutPanel
 {
+    private readonly AppSettings _settings;
+    private readonly ToggleSwitch _hideMiniGuideToggle;
+
     public SystemSettingsPanel(
         AppSettings settings,
         Action onSettingsChanged,
@@ -16,6 +19,7 @@ public sealed class SystemSettingsPanel : FlowLayoutPanel
         Action onOpenExtensionsFolder,
         Action onLogout)
     {
+        _settings = settings;
         FlowDirection = FlowDirection.TopDown;
         WrapContents = false;
         AutoSize = true;
@@ -25,7 +29,7 @@ public sealed class SystemSettingsPanel : FlowLayoutPanel
         Controls.Add(PanelLayoutHelper.CreateSectionHeader(this, "Performa & Tampilan", 2));
 
         AddToggle("Matikan Efek Berat", "Ambient mode, preview hover, & animasi UI", settings.DisableVisualBloat, v => settings.DisableVisualBloat = v);
-        AddToggle("Sembunyikan Sidebar Mini YouTube", "Rapikan sisi kiri agar fokus ke rail YouDeck", settings.HideYouTubeMiniGuide, v => settings.HideYouTubeMiniGuide = v);
+        _hideMiniGuideToggle = AddToggle("Sembunyikan Sidebar Mini YouTube", "Opsional: sembunyikan bilah navigasi kiri bawaan YouTube", settings.HideYouTubeMiniGuide, v => settings.HideYouTubeMiniGuide = v);
         AddToggle("Minimize ke System Tray", "Audio tetap jalan saat jendela di-minimize", settings.MinimizeToTray, v => settings.MinimizeToTray = v);
         AddToggle("Tombol X ke System Tray", "Klik X menyembunyikan jendela alih-alih keluar", settings.CloseToTray, v => settings.CloseToTray = v);
 
@@ -76,9 +80,9 @@ public sealed class SystemSettingsPanel : FlowLayoutPanel
         }, 7.75f, FontStyle.Regular, isMono: true);
         Controls.Add(shortcutBox);
 
-        void AddToggle(string title, string subtitle, bool initial, Action<bool> setter)
+        ToggleSwitch AddToggle(string title, string subtitle, bool initial, Action<bool> setter)
         {
-            var (row, _) = PanelLayoutHelper.CreateToggleRow(
+            var (row, toggle) = PanelLayoutHelper.CreateToggleRow(
                 this,
                 title,
                 subtitle,
@@ -86,6 +90,12 @@ public sealed class SystemSettingsPanel : FlowLayoutPanel
                 Theme.AccentRed,
                 v => { setter(v); onSettingsChanged(); });
             Controls.Add(row);
+            return toggle;
         }
+    }
+
+    public void SyncFromSettings()
+    {
+        _hideMiniGuideToggle.SetCheckedSilent(_settings.HideYouTubeMiniGuide);
     }
 }

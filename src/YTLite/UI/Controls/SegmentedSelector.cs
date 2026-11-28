@@ -9,7 +9,9 @@ public sealed class SegmentedSelector : Control
 {
     private readonly List<(string Key, string Label)> _options = [];
     private string _selectedKey = string.Empty;
+    private string? _pendingKey;
     private int _hoverIndex = -1;
+    private bool _autoSelectOnClick = true;
 
     public SegmentedSelector()
     {
@@ -29,6 +31,29 @@ public sealed class SegmentedSelector : Control
     }
 
     public event EventHandler<string>? SelectionChanged;
+    public event EventHandler<string>? OptionClicked;
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool AutoSelectOnClick
+    {
+        get => _autoSelectOnClick;
+        set => _autoSelectOnClick = value;
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string? PendingKey
+    {
+        get => _pendingKey;
+        set
+        {
+            if (string.Equals(_pendingKey, value, StringComparison.Ordinal))
+            {
+                return;
+            }
+            _pendingKey = value;
+            Invalidate();
+        }
+    }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string SelectedKey
@@ -79,7 +104,8 @@ public sealed class SegmentedSelector : Control
             if (idx >= 0 && idx < _options.Count)
             {
                 var nextKey = _options[idx].Key;
-                if (!string.Equals(_selectedKey, nextKey, StringComparison.Ordinal))
+                OptionClicked?.Invoke(this, nextKey);
+                if (_autoSelectOnClick && !string.Equals(_selectedKey, nextKey, StringComparison.Ordinal))
                 {
                     _selectedKey = nextKey;
                     Invalidate();
@@ -130,10 +156,13 @@ public sealed class SegmentedSelector : Control
         {
             var opt = _options[i];
             var isSelected = string.Equals(opt.Key, _selectedKey, StringComparison.Ordinal);
+            var isPending = !isSelected &&
+                            !string.IsNullOrEmpty(_pendingKey) &&
+                            string.Equals(opt.Key, _pendingKey, StringComparison.Ordinal);
             var isHovered = i == _hoverIndex;
             var segRect = new RectangleF(pad + i * segW, pad, segW, segH);
 
-            if (isSelected || isHovered)
+            if (isSelected || isPending || isHovered)
             {
                 using var segPath = Theme.CreateRoundedPath(segRect, 4.5f * scale);
                 using var segBrush = new SolidBrush(isSelected ? Theme.ControlActiveBg : Theme.ControlBg);
@@ -145,11 +174,21 @@ public sealed class SegmentedSelector : Control
                 }
             }
 
-            var textColor = isSelected
+            if (isPending)
+            {
+                var accentH = Math.Max(2f, 2f * scale);
+                var accentRect = new RectangleF(
+                    segRect.X + 4f * scale,
+                    segRect.Bottom - accentH - 1f,
+                    Math.Max(4f, segRect.Width - 8f * scale),
+                    accentH);
+                using var accentBrush = new SolidBrush(Theme.AccentRed);
+                g.FillRectangle(accentBrush, accentRect);
+            }
+
+            var textColor = isSelected || isPending || isHovered
                 ? Theme.TextPrimary
-                : isHovered
-                    ? Theme.TextPrimary
-                    : Theme.TextSecondary;
+                : Theme.TextSecondary;
 
             TextRenderer.DrawText(
                 g,

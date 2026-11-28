@@ -5,7 +5,7 @@ namespace YTLite.UI;
 
 /// <summary>
 /// Tracks base font specs and semantic color roles so theme, custom color, and font changes
-/// propagate cleanly across all live WinForms controls without compounding font scaling.
+/// propagate cleanly across all live WinForms controls without compounding scaling or leaking GDI handles.
 /// </summary>
 internal static class ThemeBinder
 {
@@ -13,6 +13,7 @@ internal static class ThemeBinder
     public const string RoleChrome = "theme:chrome";
     public const string RoleDrawer = "theme:drawer";
     public const string RoleSurface = "theme:surface";
+    public const string RoleSurfaceBg = "theme:surface-bg";
     public const string RoleDivider = "theme:divider";
     public const string RoleTextPrimary = "theme:text-primary";
     public const string RoleTextSecondary = "theme:text-secondary";
@@ -20,15 +21,27 @@ internal static class ThemeBinder
     public const string RoleToggleAccent = "theme:toggle-accent";
     public const string RoleToggleGreen = "theme:toggle-green";
 
-    private sealed record BaseFontSpec(float Pt, FontStyle Style, bool IsMono);
+    private sealed class FontBinding(float pt, FontStyle style, bool isMono, Font? ownedFont)
+    {
+        public float Pt { get; } = pt;
+        public FontStyle Style { get; } = style;
+        public bool IsMono { get; } = isMono;
+        public Font? OwnedFont { get; set; } = ownedFont;
+    }
 
-    private static readonly ConditionalWeakTable<Control, BaseFontSpec> BaseFonts = new();
+    private static readonly ConditionalWeakTable<Control, FontBinding> BaseFonts = new();
 
     public static T BindFont<T>(T control, float logicalPt, FontStyle style = FontStyle.Regular, bool isMono = false)
         where T : Control
     {
-        BaseFonts.AddOrUpdate(control, new BaseFontSpec(logicalPt, style, isMono));
-        control.Font = isMono ? Theme.MonoFont(logicalPt, style) : Theme.UiFont(logicalPt, style);
+        var prevOwned = BaseFonts.TryGetValue(control, out var existing) ? existing.OwnedFont : null;
+        var nextFont = isMono ? Theme.MonoFont(logicalPt, style) : Theme.UiFont(logicalPt, style);
+        BaseFonts.AddOrUpdate(control, new FontBinding(logicalPt, style, isMono, nextFont));
+        control.Font = nextFont;
+        if (prevOwned is not null && !ReferenceEquals(prevOwned, nextFont))
+        {
+            prevOwned.Dispose();
+        }
         return control;
     }
 
@@ -53,19 +66,23 @@ internal static class ThemeBinder
 
     private static void ApplyNode(Control ctrl)
     {
-        if (BaseFonts.TryGetValue(ctrl, out var spec))
+        if (BaseFonts.TryGetValue(ctrl, out var binding))
         {
-            var nextFont = spec.IsMono
-                ? Theme.MonoFont(spec.Pt, spec.Style)
-                : Theme.UiFont(spec.Pt, spec.Style);
-            var oldFont = ctrl.Font;
+            var nextFont = binding.IsMono
+                ? Theme.MonoFont(binding.Pt, binding.Style)
+                : Theme.UiFont(binding.Pt, binding.Style);
+            var prevOwned = binding.OwnedFont;
+            binding.OwnedFont = nextFont;
             ctrl.Font = nextFont;
-            oldFont?.Dispose();
+            if (prevOwned is not null && !ReferenceEquals(prevOwned, nextFont))
+            {
+                prevOwned.Dispose();
+            }
         }
         else if (ctrl is VectorIconButton or PrecisionSlider or SegmentedSelector)
         {
-            var scaleBase = ctrl is VectorIconButton { Font.Bold: true } ? FontStyle.Bold : FontStyle.Regular;
-            ctrl.Font = Theme.UiFont(8.25f, scaleBase);
+            var style = ctrl is VectorIconButton { Font.Bold: true } ? FontStyle.Bold : FontStyle.Regular;
+            BindFont(ctrl, 8.25f, style);
         }
 
         if (ctrl.Tag is string role)
@@ -86,6 +103,9 @@ internal static class ThemeBinder
                 case RoleSurface:
                     ctrl.BackColor = Theme.SurfaceBg;
                     ctrl.ForeColor = Theme.TextSecondary;
+                    break;
+                case RoleSurfaceBg:
+                    ctrl.BackColor = Theme.SurfaceBg;
                     break;
                 case RoleDivider:
                     ctrl.BackColor = Theme.BorderHairline;

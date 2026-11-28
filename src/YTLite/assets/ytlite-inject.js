@@ -389,7 +389,7 @@
       `);
     }
 
-    if (cfg.hideYouTubeMiniGuide) {
+    if (!isMusicHost && cfg.hideYouTubeMiniGuide) {
       parts.push(`
         ytd-mini-guide-renderer {
           display: none !important;
@@ -463,14 +463,16 @@
       `);
     }
 
-    const filterCss = core.buildVideoFilterCss(cfg.videoFilters, previewBypass);
-    if (filterCss) {
-      ensureSvgFilters();
-      parts.push(`
-        #movie_player video.html5-main-video {
-          filter: ${filterCss} !important;
-        }
-      `);
+    if (!isMusicHost) {
+      const filterCss = core.buildVideoFilterCss(cfg.videoFilters, previewBypass);
+      if (filterCss) {
+        ensureSvgFilters();
+        parts.push(`
+          #movie_player video.html5-main-video {
+            filter: ${filterCss} !important;
+          }
+        `);
+      }
     }
 
     const apCss = core.buildAppearanceCss(cfg.appearance, isMusicHost);
@@ -783,9 +785,11 @@
       return;
     }
     applyAudioChainToMedia(video);
-    const speed = core.clampPlaybackSpeed(Number(cfg.defaultPlaybackSpeed) || 1.0);
-    if (Math.abs(video.playbackRate - speed) > 0.01) {
-      video.playbackRate = speed;
+    if (core.shouldApplyDefaultPlaybackSpeed(isMusicHost)) {
+      const speed = core.clampPlaybackSpeed(Number(cfg.defaultPlaybackSpeed) || 1.0);
+      if (Math.abs(video.playbackRate - speed) > 0.01) {
+        video.playbackRate = speed;
+      }
     }
   }
 
@@ -1254,7 +1258,6 @@
       const ytMusicConfirm = document.querySelector("ytmusic-you-there-renderer #confirm-button button, ytmusic-you-there-renderer tp-yt-paper-button");
       if (isElementVisible(ytMusicConfirm)) {
         ytMusicConfirm.click();
-        recordPrunedAds(0);
         showToast("Melanjutkan pemutaran otomatis");
       } else {
         const dialog = document.querySelector("tp-yt-paper-dialog:not([aria-hidden='true']) yt-confirm-dialog-renderer");
@@ -1309,7 +1312,12 @@
           } else if (evtName === "ended") {
             const mainVideo = getMainVideoElement();
             const isAdShowing = Boolean(observedPlayer && observedPlayer.classList.contains("ad-showing"));
-            if (core.shouldTriggerVideoEnded(Boolean(mainVideo), ev.target === mainVideo, activeVideoId, isAdShowing)) {
+            const mediaId = core.resolveEndedMediaId(
+              activeVideoId,
+              isMusicHost,
+              isMusicHost ? getMusicSnapshot().title : ""
+            );
+            if (core.shouldTriggerVideoEnded(Boolean(mainVideo), ev.target === mainVideo, mediaId, isAdShowing)) {
               postToHost({ type: "videoEnded" });
             }
           }
@@ -1549,6 +1557,13 @@
 
     ensureStyleElements();
     applyVolumeAndSpeedToActiveVideo();
+
+    if (!cfg.music || !cfg.music.syncedLyricsEnabled) {
+      removeSyncedLyricsOverlay();
+    } else if (isMusicHost) {
+      activeLyricsKey = "";
+      ensureSyncedLyricsForTrack(getMusicSnapshot());
+    }
 
     const nextTermsSig = JSON.stringify(getBlockedTerms());
     if (nextTermsSig !== prevTermsSig) {

@@ -114,6 +114,9 @@ public sealed class ContentFilterSettings
 /// </summary>
 public sealed class AppSettings
 {
+    public const int CurrentSettingsVersion = 31;
+
+    public int SettingsVersion { get; set; } = CurrentSettingsVersion;
     public bool AdblockEnabled { get; set; } = true;
     public bool UBlockOriginEnabled { get; set; } = true;
     public bool AntiLagEnabled { get; set; } = true;
@@ -123,7 +126,7 @@ public sealed class AppSettings
     public int VolumeBoostPercent { get; set; } = 100;
     public double DefaultPlaybackSpeed { get; set; } = 1.0;
     public bool AutoTheaterMode { get; set; } = false;
-    public bool HideYouTubeMiniGuide { get; set; } = true;
+    public bool HideYouTubeMiniGuide { get; set; } = false;
     public VideoFilterSettings VideoFilters { get; set; } = new();
     public ContentFilterSettings ContentFilters { get; set; } = new();
     public SponsorBlockSettings SponsorBlock { get; set; } = new();

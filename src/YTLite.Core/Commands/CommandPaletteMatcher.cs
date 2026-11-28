@@ -66,7 +66,8 @@ public static class CommandPaletteMatcher
     public static IReadOnlyList<PaletteItem> Search(
         string? query,
         IReadOnlyList<PaletteItem> commands,
-        IReadOnlyList<VideoBookmark> bookmarks)
+        IReadOnlyList<VideoBookmark> bookmarks,
+        bool isMusicMode = false)
     {
         var results = new List<PaletteItem>();
         var trimmed = (query ?? string.Empty).Trim();
@@ -87,7 +88,7 @@ public static class CommandPaletteMatcher
             results.Add(new PaletteItem(
                 "url.direct",
                 $"Buka URL: {directUrl}",
-                "Navigasi langsung di YTLite",
+                "Navigasi langsung di YouDeck",
                 PaletteItemKind.OpenUrl,
                 directUrl));
         }
@@ -119,13 +120,26 @@ public static class CommandPaletteMatcher
 
         if (directUrl is null)
         {
-            var searchUrl = $"https://www.youtube.com/results?search_query={Uri.EscapeDataString(trimmed)}";
-            results.Add(new PaletteItem(
-                "search.yt",
-                $"Cari di YouTube: \"{trimmed}\"",
-                "Buka hasil pencarian YouTube",
-                PaletteItemKind.SearchYouTube,
-                searchUrl));
+            if (isMusicMode)
+            {
+                var musicSearchUrl = $"https://music.youtube.com/search?q={Uri.EscapeDataString(trimmed)}";
+                results.Add(new PaletteItem(
+                    "search.ytm",
+                    $"Cari di YT Music: \"{trimmed}\"",
+                    "Buka hasil pencarian YouTube Music",
+                    PaletteItemKind.SearchYouTube,
+                    musicSearchUrl));
+            }
+            else
+            {
+                var searchUrl = $"https://www.youtube.com/results?search_query={Uri.EscapeDataString(trimmed)}";
+                results.Add(new PaletteItem(
+                    "search.yt",
+                    $"Cari di YouTube: \"{trimmed}\"",
+                    "Buka hasil pencarian YouTube",
+                    PaletteItemKind.SearchYouTube,
+                    searchUrl));
+            }
         }
 
         return results;

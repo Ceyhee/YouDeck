@@ -54,4 +54,14 @@ public sealed class CommandPaletteMatcherTests
 
         Assert.Equal(4, results.Count);
     }
+
+    [Fact]
+    public void Search_MusicModeQuery_EmitsYouTubeMusicSearchItem()
+    {
+        var results = CommandPaletteMatcher.Search("lofi beats", SampleCommands, SampleBookmarks, isMusicMode: true);
+
+        Assert.Contains(results, r =>
+            r.Kind == PaletteItemKind.SearchYouTube &&
+            r.Payload == "https://music.youtube.com/search?q=lofi%20beats");
+    }
 }

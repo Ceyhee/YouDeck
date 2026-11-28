@@ -38,7 +38,8 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal(100, settings.VolumeBoostPercent);
         Assert.Equal(1.0, settings.DefaultPlaybackSpeed);
         Assert.False(settings.AutoTheaterMode);
-        Assert.True(settings.HideYouTubeMiniGuide);
+        Assert.False(settings.HideYouTubeMiniGuide);
+        Assert.Equal(AppSettings.CurrentSettingsVersion, settings.SettingsVersion);
         Assert.True(settings.VideoFilters.IsNeutral);
         Assert.True(settings.MinimizeToTray);
         Assert.False(settings.CloseToTray);
@@ -178,6 +179,34 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.False(loaded.MinimizeToTray);
         Assert.True(loaded.CloseToTray);
         Assert.Equal(1200, loaded.Window?.Width);
+    }
+
+    [Fact]
+    public void Load_MigratesHideYouTubeMiniGuideToFalseOnceBeforeV31_AndPreservesUserChoiceAfterwards()
+    {
+        var legacyPath = Path.Combine(_tempDir, "legacy-v30.json");
+        File.WriteAllText(legacyPath, """
+        {
+          "AdblockEnabled": true,
+          "HideYouTubeMiniGuide": true
+        }
+        """);
+
+        var migrated = SettingsStore.Load(legacyPath);
+        Assert.False(migrated.HideYouTubeMiniGuide);
+        Assert.Equal(AppSettings.CurrentSettingsVersion, migrated.SettingsVersion);
+
+        var v31Path = Path.Combine(_tempDir, "current-v31.json");
+        File.WriteAllText(v31Path, """
+        {
+          "SettingsVersion": 31,
+          "HideYouTubeMiniGuide": true
+        }
+        """);
+
+        var preserved = SettingsStore.Load(v31Path);
+        Assert.True(preserved.HideYouTubeMiniGuide);
+        Assert.Equal(31, preserved.SettingsVersion);
     }
 
     [Fact]

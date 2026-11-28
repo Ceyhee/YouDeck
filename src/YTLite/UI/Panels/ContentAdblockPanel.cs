@@ -13,11 +13,15 @@ public sealed class ContentAdblockPanel : FlowLayoutPanel
     private readonly Label _statsLabel;
     private readonly Label _uBlockStatusLabel;
     private readonly VectorIconButton _btnOpenUBlock;
+    private readonly FlowLayoutPanel _youtubeOnlyContainer;
     private readonly FlowLayoutPanel _termsList;
     private readonly TextBox _termInput;
     private readonly TextBox _customCssBox;
     private readonly ToggleSwitch _adblockToggle;
     private readonly ToggleSwitch _uBlockToggle;
+    private bool _uBlockLoaded;
+    private bool _uBlockEnabled;
+    private string? _uBlockName;
 
     public ContentAdblockPanel(
         AppSettings settings,
@@ -53,18 +57,18 @@ public sealed class ContentAdblockPanel : FlowLayoutPanel
         _uBlockToggle = ubolToggle;
         Controls.Add(ubolRow);
 
-        _uBlockStatusLabel = new Label
+        _uBlockStatusLabel = ThemeBinder.BindFont(new Label
         {
             Text = "uBlock Origin Lite • Memuat...",
             AutoSize = false,
             Size = LogicalToDeviceUnits(new Size(306, 24)),
             TextAlign = ContentAlignment.MiddleLeft,
             ForeColor = Theme.TextSecondary,
-            Font = Theme.MonoFont(7.75f),
             BackColor = Theme.SurfaceBg,
+            Tag = ThemeBinder.RoleSurfaceBg,
             Padding = PanelLayoutHelper.ScalePadding(this, 8, 0, 8, 0),
             Margin = PanelLayoutHelper.ScalePadding(this, 0, 2, 0, 4)
-        };
+        }, 7.75f, FontStyle.Regular, isMono: true);
         Controls.Add(_uBlockStatusLabel);
 
         _btnOpenUBlock = PanelLayoutHelper.CreateButton(this, "Buka Dashboard uBlock Origin", VectorIcon.Shield, 306, 28);
@@ -72,47 +76,60 @@ public sealed class ContentAdblockPanel : FlowLayoutPanel
         _btnOpenUBlock.Click += (_, _) => onOpenUBlockDashboard();
         Controls.Add(_btnOpenUBlock);
 
-        _statsLabel = new Label
+        _statsLabel = ThemeBinder.BindFont(new Label
         {
             Text = "Iklan / slot diblokir sesi ini: 0",
             AutoSize = false,
             Size = LogicalToDeviceUnits(new Size(306, 26)),
             TextAlign = ContentAlignment.MiddleLeft,
             ForeColor = Theme.TextSecondary,
-            Font = Theme.MonoFont(8f),
             BackColor = Theme.SurfaceBg,
+            Tag = ThemeBinder.RoleSurface,
             Padding = PanelLayoutHelper.ScalePadding(this, 8, 0, 8, 0),
             Margin = PanelLayoutHelper.ScalePadding(this, 0, 4, 0, 4)
-        };
+        }, 8f, FontStyle.Regular, isMono: true);
         Controls.Add(_statsLabel);
 
-        Controls.Add(PanelLayoutHelper.CreateSectionHeader(this, "Filter Tampilan YouTube", 8));
+        _youtubeOnlyContainer = new FlowLayoutPanel
+        {
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        Controls.Add(_youtubeOnlyContainer);
+
+        _youtubeOnlyContainer.Controls.Add(PanelLayoutHelper.CreateDivider(this));
+        _youtubeOnlyContainer.Controls.Add(PanelLayoutHelper.CreateSectionHeader(this, "Filter Tampilan YouTube", 2));
 
         var cf = _settings.ContentFilters;
-        AddSwitch("Sembunyikan Shorts", "Rak Shorts & hasil pencarian Shorts", cf.HideShorts, v => cf.HideShorts = v);
-        AddSwitch("Sembunyikan Kartu Akhir", "Pop-up rekomendasi di akhir video", cf.HideEndscreenCards, v => cf.HideEndscreenCards = v);
-        AddSwitch("Sembunyikan Mixes Otomatis", "Playlist Mix di beranda & samping", cf.HideMixes, v => cf.HideMixes = v);
-        AddSwitch("Sembunyikan Join & Merch", "Tombol Gabung & rak merchandise", cf.HideMerchAndJoin, v => cf.HideMerchAndJoin = v);
-        AddSwitch("Sembunyikan Komentar", null, cf.HideComments, v => cf.HideComments = v);
-        AddSwitch("Sembunyikan Live Chat", null, cf.HideLiveChat, v => cf.HideLiveChat = v);
-        AddSwitch("Mode Fokus", "Sembunyikan rekomendasi kanan & komentar", cf.FocusMode, v => cf.FocusMode = v);
-        AddSwitch("Return YouTube Dislike", "Opsional via API returnyoutubedislikeapi.com", cf.ReturnYouTubeDislike, v => cf.ReturnYouTubeDislike = v);
+        AddSwitchTo(_youtubeOnlyContainer, "Sembunyikan Shorts", "Rak Shorts & hasil pencarian Shorts", cf.HideShorts, v => cf.HideShorts = v);
+        AddSwitchTo(_youtubeOnlyContainer, "Sembunyikan Kartu Akhir", "Pop-up rekomendasi di akhir video", cf.HideEndscreenCards, v => cf.HideEndscreenCards = v);
+        AddSwitchTo(_youtubeOnlyContainer, "Sembunyikan Mixes Otomatis", "Playlist Mix di beranda & samping", cf.HideMixes, v => cf.HideMixes = v);
+        AddSwitchTo(_youtubeOnlyContainer, "Sembunyikan Join & Merch", "Tombol Gabung & rak merchandise", cf.HideMerchAndJoin, v => cf.HideMerchAndJoin = v);
+        AddSwitchTo(_youtubeOnlyContainer, "Sembunyikan Komentar", null, cf.HideComments, v => cf.HideComments = v);
+        AddSwitchTo(_youtubeOnlyContainer, "Sembunyikan Live Chat", null, cf.HideLiveChat, v => cf.HideLiveChat = v);
+        AddSwitchTo(_youtubeOnlyContainer, "Mode Fokus", "Sembunyikan rekomendasi kanan & komentar", cf.FocusMode, v => cf.FocusMode = v);
+        AddSwitchTo(_youtubeOnlyContainer, "Return YouTube Dislike", "Opsional via API returnyoutubedislikeapi.com", cf.ReturnYouTubeDislike, v => cf.ReturnYouTubeDislike = v);
 
-        Controls.Add(PanelLayoutHelper.CreateDivider(this));
-        Controls.Add(PanelLayoutHelper.CreateSectionHeader(this, "SponsorBlock (Opsional)", 2));
+        _youtubeOnlyContainer.Controls.Add(PanelLayoutHelper.CreateDivider(this));
+        _youtubeOnlyContainer.Controls.Add(PanelLayoutHelper.CreateSectionHeader(this, "SponsorBlock (Opsional)", 2));
 
         var sb = _settings.SponsorBlock;
-        AddSwitch("Aktifkan SponsorBlock", "Lewati segmen otomatis via sponsor.ajay.app", sb.Enabled, v => sb.Enabled = v);
-        AddSwitch("  Sponsor Berbayar", null, sb.Sponsor, v => sb.Sponsor = v);
-        AddSwitch("  Promosi Diri", null, sb.SelfPromo, v => sb.SelfPromo = v);
-        AddSwitch("  Intro / Animasi Awal", null, sb.Intro, v => sb.Intro = v);
-        AddSwitch("  Outro / Kredit Akhir", null, sb.Outro, v => sb.Outro = v);
-        AddSwitch("  Pengingat Like & Subscribe", null, sb.Interaction, v => sb.Interaction = v);
-        AddSwitch("  Segmen Non-Musik", null, sb.MusicOfftopic, v => sb.MusicOfftopic = v);
+        AddSwitchTo(_youtubeOnlyContainer, "Aktifkan SponsorBlock", "Lewati segmen otomatis via sponsor.ajay.app", sb.Enabled, v => sb.Enabled = v);
+        AddSwitchTo(_youtubeOnlyContainer, "  Sponsor Berbayar", null, sb.Sponsor, v => sb.Sponsor = v);
+        AddSwitchTo(_youtubeOnlyContainer, "  Promosi Diri", null, sb.SelfPromo, v => sb.SelfPromo = v);
+        AddSwitchTo(_youtubeOnlyContainer, "  Intro / Animasi Awal", null, sb.Intro, v => sb.Intro = v);
+        AddSwitchTo(_youtubeOnlyContainer, "  Outro / Kredit Akhir", null, sb.Outro, v => sb.Outro = v);
+        AddSwitchTo(_youtubeOnlyContainer, "  Pengingat Like & Subscribe", null, sb.Interaction, v => sb.Interaction = v);
+        AddSwitchTo(_youtubeOnlyContainer, "  Segmen Non-Musik", null, sb.MusicOfftopic, v => sb.MusicOfftopic = v);
 
-        Controls.Add(PanelLayoutHelper.CreateDivider(this));
-        Controls.Add(PanelLayoutHelper.CreateSectionHeader(this, "Blokir Kata Kunci / Channel", 2));
-        Controls.Add(PanelLayoutHelper.CreateHintLabel(this, "Video di feed yang judul/channel-nya cocok akan disembunyikan."));
+        _youtubeOnlyContainer.Controls.Add(PanelLayoutHelper.CreateDivider(this));
+        _youtubeOnlyContainer.Controls.Add(PanelLayoutHelper.CreateSectionHeader(this, "Blokir Kata Kunci / Channel", 2));
+        _youtubeOnlyContainer.Controls.Add(PanelLayoutHelper.CreateHintLabel(this, "Video di feed yang judul/channel-nya cocok akan disembunyikan."));
 
         var inputRow = new FlowLayoutPanel
         {
@@ -139,7 +156,7 @@ public sealed class ContentAdblockPanel : FlowLayoutPanel
 
         inputRow.Controls.Add(termWrapper);
         inputRow.Controls.Add(btnAdd);
-        Controls.Add(inputRow);
+        _youtubeOnlyContainer.Controls.Add(inputRow);
 
         _termsList = new FlowLayoutPanel
         {
@@ -150,7 +167,7 @@ public sealed class ContentAdblockPanel : FlowLayoutPanel
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
-        Controls.Add(_termsList);
+        _youtubeOnlyContainer.Controls.Add(_termsList);
         RebuildTermsList();
 
         Controls.Add(PanelLayoutHelper.CreateDivider(this));
@@ -175,6 +192,26 @@ public sealed class ContentAdblockPanel : FlowLayoutPanel
         Controls.Add(btnSaveCss);
     }
 
+    public void SetWorkspaceMode(AppWorkspaceMode mode)
+    {
+        var isYoutube = mode == AppWorkspaceMode.YouTube;
+        if (_youtubeOnlyContainer.Visible != isYoutube)
+        {
+            _youtubeOnlyContainer.Visible = isYoutube;
+            _youtubeOnlyContainer.PerformLayout();
+            PerformLayout();
+            Parent?.PerformLayout();
+        }
+        _customCssBox.PlaceholderText = isYoutube
+            ? "/* CSS khusus untuk youtube.com */"
+            : "/* CSS khusus untuk music.youtube.com */";
+    }
+
+    public void RefreshTheme()
+    {
+        UpdateUBlockStatus(_uBlockLoaded, _uBlockEnabled, _uBlockName);
+    }
+
     public void UpdateBlockedCount(int count)
     {
         _statsLabel.Text = $"Iklan / slot diblokir sesi ini: {count:N0}";
@@ -188,6 +225,10 @@ public sealed class ContentAdblockPanel : FlowLayoutPanel
 
     public void UpdateUBlockStatus(bool loaded, bool enabled, string? name)
     {
+        _uBlockLoaded = loaded;
+        _uBlockEnabled = enabled;
+        _uBlockName = name;
+
         var labelName = string.IsNullOrWhiteSpace(name) ? "uBlock Origin Lite" : name;
         if (!loaded)
         {
@@ -209,7 +250,7 @@ public sealed class ContentAdblockPanel : FlowLayoutPanel
         }
     }
 
-    private void AddSwitch(string title, string? subtitle, bool initial, Action<bool> setter)
+    private void AddSwitchTo(Control container, string title, string? subtitle, bool initial, Action<bool> setter)
     {
         var (row, _) = PanelLayoutHelper.CreateToggleRow(
             this,
@@ -218,7 +259,7 @@ public sealed class ContentAdblockPanel : FlowLayoutPanel
             initial,
             Theme.AccentRed,
             v => { setter(v); _onSettingsChanged(); });
-        Controls.Add(row);
+        container.Controls.Add(row);
     }
 
     private void AddBlockedTerm()
@@ -254,18 +295,19 @@ public sealed class ContentAdblockPanel : FlowLayoutPanel
             {
                 Size = LogicalToDeviceUnits(new Size(306, 26)),
                 BackColor = Theme.SurfaceBg,
+                Tag = ThemeBinder.RoleSurface,
                 Margin = PanelLayoutHelper.ScalePadding(this, 0, 2, 0, 2)
             };
 
-            var lbl = new Label
+            var lbl = ThemeBinder.BindFont(new Label
             {
                 Text = term,
                 Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleLeft,
                 ForeColor = Theme.TextPrimary,
-                Font = Theme.UiFont(8.25f),
+                Tag = ThemeBinder.RoleTextPrimary,
                 Padding = PanelLayoutHelper.ScalePadding(this, 8, 0, 4, 0)
-            };
+            }, 8.25f);
 
             var btnRemove = new VectorIconButton
             {

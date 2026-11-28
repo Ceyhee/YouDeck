@@ -132,17 +132,16 @@ public sealed class BookmarksPanel : FlowLayoutPanel
 
             var tsText = BookmarkStore.FormatTimestamp(item.TimestampSeconds);
             var subText = string.IsNullOrWhiteSpace(item.Channel) ? tsText : $"{tsText}  •  {item.Channel}";
-            var subLbl = new Label
+            var subLbl = ThemeBinder.BindFont(new Label
             {
                 Text = subText,
                 AutoSize = false,
                 Size = LogicalToDeviceUnits(new Size(262, 16)),
                 Location = new Point(LogicalToDeviceUnits(10), LogicalToDeviceUnits(28)),
                 ForeColor = Theme.AccentGreen,
-                Font = Theme.MonoFont(7.75f),
                 AutoEllipsis = true,
                 Cursor = Cursors.Hand
-            };
+            }, 7.75f, FontStyle.Regular, isMono: true);
 
             void OpenHandler(object? _, EventArgs __) => _onOpenBookmark(item);
             card.Click += OpenHandler;
@@ -154,17 +153,17 @@ public sealed class BookmarksPanel : FlowLayoutPanel
 
             if (!string.IsNullOrWhiteSpace(item.Note))
             {
-                var noteLbl = new Label
+                var noteLbl = ThemeBinder.BindFont(new Label
                 {
                     Text = item.Note,
                     AutoSize = false,
                     Size = LogicalToDeviceUnits(new Size(262, 16)),
                     Location = new Point(LogicalToDeviceUnits(10), LogicalToDeviceUnits(46)),
                     ForeColor = Theme.TextSecondary,
-                    Font = Theme.UiFont(7.75f),
+                    Tag = ThemeBinder.RoleTextSecondary,
                     AutoEllipsis = true,
                     Cursor = Cursors.Hand
-                };
+                }, 7.75f);
                 noteLbl.Click += OpenHandler;
                 card.Controls.Add(noteLbl);
             }

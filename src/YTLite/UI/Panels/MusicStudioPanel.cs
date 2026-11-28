@@ -15,7 +15,6 @@ public sealed class MusicStudioPanel : FlowLayoutPanel
     private readonly Action _onLiveEqChanged;
     private readonly Action _onLiveMusicChanged;
     private readonly Action _onToggleDockVisibility;
-    private readonly Action _onSwitchToMusicMode;
     private readonly Func<string, Task> _onRunMusicCmd;
 
     private readonly Label _nowPlayingTitle;
@@ -34,7 +33,6 @@ public sealed class MusicStudioPanel : FlowLayoutPanel
         Action onLiveEqChanged,
         Action onLiveMusicChanged,
         Action onToggleDockVisibility,
-        Action onSwitchToMusicMode,
         Func<string, Task> onRunMusicCmd)
     {
         _eq = eq;
@@ -42,7 +40,6 @@ public sealed class MusicStudioPanel : FlowLayoutPanel
         _onLiveEqChanged = onLiveEqChanged;
         _onLiveMusicChanged = onLiveMusicChanged;
         _onToggleDockVisibility = onToggleDockVisibility;
-        _onSwitchToMusicMode = onSwitchToMusicMode;
         _onRunMusicCmd = onRunMusicCmd;
 
         FlowDirection = FlowDirection.TopDown;
@@ -100,13 +97,11 @@ public sealed class MusicStudioPanel : FlowLayoutPanel
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
-        var btnOpenYtm = PanelLayoutHelper.CreateButton(this, "Buka YT Music", VectorIcon.MusicNote, 134, 28);
-        btnOpenYtm.Click += (_, _) => _onSwitchToMusicMode();
-        var btnLyrics = PanelLayoutHelper.CreateButton(this, "Lirik", VectorIcon.Lyrics, 80, 28);
+        var btnLyrics = PanelLayoutHelper.CreateButton(this, "Lirik", VectorIcon.Lyrics, 151, 28);
         btnLyrics.Click += async (_, _) => await _onRunMusicCmd("musicOpenLyricsTab");
-        var btnQueue = PanelLayoutHelper.CreateButton(this, "Antrean", VectorIcon.Library, 84, 28);
+        var btnQueue = PanelLayoutHelper.CreateButton(this, "Antrean", VectorIcon.Library, 151, 28);
         btnQueue.Click += async (_, _) => await _onRunMusicCmd("musicOpenQueueTab");
-        navRow.Controls.AddRange([btnOpenYtm, btnLyrics, btnQueue]);
+        navRow.Controls.AddRange([btnLyrics, btnQueue]);
         Controls.Add(navRow);
 
         var transportRow = new FlowLayoutPanel

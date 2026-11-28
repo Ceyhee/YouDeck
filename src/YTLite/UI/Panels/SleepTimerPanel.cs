@@ -1,10 +1,11 @@
 using YTLite.Core.Lifecycle;
+using YTLite.Core.Settings;
 using YTLite.UI.Controls;
 
 namespace YTLite.UI.Panels;
 
 /// <summary>
-/// Sleep timer drawer panel supporting fixed countdowns and End-of-Video mode.
+/// Sleep timer drawer panel supporting fixed countdowns and End-of-Video/Track mode.
 /// </summary>
 public sealed class SleepTimerPanel : FlowLayoutPanel
 {
@@ -13,8 +14,10 @@ public sealed class SleepTimerPanel : FlowLayoutPanel
 
     private readonly SegmentedSelector _actionSelector;
     private readonly Label _statusReadout;
+    private readonly VectorIconButton _btnEov;
     private readonly VectorIconButton _btnCancel;
     private SleepTimerAction _selectedAction = SleepTimerAction.PauseVideo;
+    private AppWorkspaceMode _workspaceMode = AppWorkspaceMode.YouTube;
 
     public SleepTimerPanel(SleepTimerController controller, Action onTimerStateChanged)
     {
@@ -51,14 +54,14 @@ public sealed class SleepTimerPanel : FlowLayoutPanel
             presetGrid.Controls.Add(btn);
         }
 
-        var btnEov = PanelLayoutHelper.CreateButton(this, "Akhir Video", VectorIcon.SleepTimer, 198, 28);
-        btnEov.Click += (_, _) =>
+        _btnEov = PanelLayoutHelper.CreateButton(this, "Akhir Video", VectorIcon.SleepTimer, 198, 28);
+        _btnEov.Click += (_, _) =>
         {
             _controller.StartEndOfVideo(_selectedAction);
             RefreshStatus();
             _onTimerStateChanged();
         };
-        presetGrid.Controls.Add(btnEov);
+        presetGrid.Controls.Add(_btnEov);
         Controls.Add(presetGrid);
 
         Controls.Add(PanelLayoutHelper.CreateSectionHeader(this, "Aksi Saat Timer Habis", 8));
@@ -91,7 +94,7 @@ public sealed class SleepTimerPanel : FlowLayoutPanel
             TextAlign = ContentAlignment.MiddleCenter,
             BackColor = Theme.SurfaceBg,
             ForeColor = Theme.TextSecondary,
-            Tag = ThemeBinder.RoleSurface,
+            Tag = ThemeBinder.RoleSurfaceBg,
             Margin = PanelLayoutHelper.ScalePadding(this, 0, 4, 0, 8)
         }, 11f, FontStyle.Bold, isMono: true);
         Controls.Add(_statusReadout);
@@ -105,6 +108,17 @@ public sealed class SleepTimerPanel : FlowLayoutPanel
         };
         Controls.Add(_btnCancel);
 
+        RefreshStatus();
+    }
+
+    public void SetWorkspaceMode(AppWorkspaceMode mode)
+    {
+        _workspaceMode = mode;
+        var isMusic = mode == AppWorkspaceMode.YouTubeMusic;
+        _btnEov.Text = isMusic ? "Akhir Lagu" : "Akhir Video";
+        _actionSelector.SetOptions(
+            [("pause", isMusic ? "Pause Musik" : "Pause Video"), ("close", "Tutup YouDeck")],
+            _actionSelector.SelectedKey);
         RefreshStatus();
     }
 
@@ -122,7 +136,9 @@ public sealed class SleepTimerPanel : FlowLayoutPanel
         _statusReadout.ForeColor = Theme.AccentAmber;
         if (_controller.Mode == SleepTimerMode.EndOfVideo)
         {
-            _statusReadout.Text = "Aktif: Akhir Video";
+            _statusReadout.Text = _workspaceMode == AppWorkspaceMode.YouTubeMusic
+                ? "Aktif: Akhir Lagu"
+                : "Aktif: Akhir Video";
             return;
         }
 

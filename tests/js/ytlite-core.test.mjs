@@ -386,3 +386,16 @@ test("classifyHostHotkey handles mode switching and music transport shortcuts", 
   assert.equal(core.classifyHostHotkey("ArrowRight", "ArrowRight", false, true, true), "MusicNext");
   assert.equal(core.classifyHostHotkey("ArrowLeft", "ArrowLeft", false, true, true), "MusicPrev");
 });
+
+test("shouldApplyDefaultPlaybackSpeed skips YouTube speed override on YouTube Music", () => {
+  assert.equal(core.shouldApplyDefaultPlaybackSpeed(false), true);
+  assert.equal(core.shouldApplyDefaultPlaybackSpeed(true), false);
+});
+
+test("resolveEndedMediaId resolves active video id or active YT Music track", () => {
+  assert.equal(core.resolveEndedMediaId("dQw4w9WgXcQ", false, ""), "dQw4w9WgXcQ");
+  assert.equal(core.resolveEndedMediaId(null, false, "Ignored"), null);
+  assert.equal(core.resolveEndedMediaId(null, true, "Midnight City"), "ytmusic-track");
+  assert.equal(core.resolveEndedMediaId(null, true, "   "), null);
+  assert.equal(core.resolveEndedMediaId("abc123def45", true, "Midnight City"), "abc123def45");
+});

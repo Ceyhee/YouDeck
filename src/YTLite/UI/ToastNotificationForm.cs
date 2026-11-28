@@ -35,7 +35,7 @@ public sealed class ToastNotificationForm : Form
         BackColor = Theme.ChromeBg;
         ForeColor = Theme.TextPrimary;
         Opacity = 0.96;
-        Size = LogicalToDeviceUnits(new Size(376, 98));
+        Size = LogicalToDeviceUnits(new Size(396, 100));
         Padding = new Padding(1);
 
         _accentBar = new Panel
@@ -58,21 +58,21 @@ public sealed class ToastNotificationForm : Form
             e.Graphics.DrawRectangle(pen, 0, 0, _previewBox.Width - 1, _previewBox.Height - 1);
         };
 
-        _titleLabel = new Label
+        _titleLabel = ThemeBinder.BindFont(new Label
         {
             AutoSize = false,
             ForeColor = Theme.TextPrimary,
-            Font = Theme.UiFont(9f, FontStyle.Bold),
+            Tag = ThemeBinder.RoleTextPrimary,
             AutoEllipsis = true
-        };
+        }, 9f, FontStyle.Bold);
 
-        _subtitleLabel = new Label
+        _subtitleLabel = ThemeBinder.BindFont(new Label
         {
             AutoSize = false,
             ForeColor = Theme.TextSecondary,
-            Font = Theme.MonoFont(7.75f),
+            Tag = ThemeBinder.RoleTextSecondary,
             AutoEllipsis = true
-        };
+        }, 7.75f, FontStyle.Regular, isMono: true);
 
         _btnClose = new VectorIconButton
         {
@@ -91,29 +91,29 @@ public sealed class ToastNotificationForm : Form
             BackColor = Color.Transparent,
             Margin = new Padding(0),
             Padding = new Padding(0),
-            Size = LogicalToDeviceUnits(new Size(236, 28))
+            Size = LogicalToDeviceUnits(new Size(246, 28))
         };
 
-        _btnOpenFile = new VectorIconButton
+        _btnOpenFile = ThemeBinder.BindFont(new VectorIconButton
         {
             Text = "Buka Gambar",
             IconKind = VectorIcon.ExternalOpen,
-            Size = LogicalToDeviceUnits(new Size(112, 26)),
+            Size = LogicalToDeviceUnits(new Size(118, 26)),
             IconSizeLogical = 12,
             CornerRadiusLogical = 5,
             Margin = new Padding(0, 0, LogicalToDeviceUnits(6), 0)
-        };
+        }, 8f);
         _btnOpenFile.Click += (_, _) => OpenCapturedImage();
 
-        _btnOpenFolder = new VectorIconButton
+        _btnOpenFolder = ThemeBinder.BindFont(new VectorIconButton
         {
             Text = "Buka Folder",
             IconKind = VectorIcon.FolderOpen,
-            Size = LogicalToDeviceUnits(new Size(108, 26)),
+            Size = LogicalToDeviceUnits(new Size(114, 26)),
             IconSizeLogical = 12,
             CornerRadiusLogical = 5,
             Margin = new Padding(0)
-        };
+        }, 8f);
         _btnOpenFolder.Click += (_, _) => RevealInFolder();
 
         _actionsFlow.Controls.AddRange([_btnOpenFile, _btnOpenFolder]);
@@ -161,7 +161,7 @@ public sealed class ToastNotificationForm : Form
         ReplacePreviewImage(pngBytes);
         RefreshThemeColors(Theme.AccentGreen);
 
-        Size = LogicalToDeviceUnits(new Size(376, 98));
+        Size = LogicalToDeviceUnits(new Size(396, 100));
         _previewBox.Visible = true;
         _previewBox.Location = new Point(LogicalToDeviceUnits(14), LogicalToDeviceUnits(16));
 
@@ -307,12 +307,7 @@ public sealed class ToastNotificationForm : Form
         ForeColor = Theme.TextPrimary;
         _accentBar.BackColor = accentColor;
         _previewBox.BackColor = Theme.CanvasBg;
-        _titleLabel.ForeColor = Theme.TextPrimary;
-        _titleLabel.Font = Theme.UiFont(9f, FontStyle.Bold);
-        _subtitleLabel.ForeColor = Theme.TextSecondary;
-        _subtitleLabel.Font = Theme.MonoFont(7.75f);
-        _btnOpenFile.Font = Theme.UiFont(8f);
-        _btnOpenFolder.Font = Theme.UiFont(8f);
+        ThemeBinder.RefreshTree(this);
         if (IsHandleCreated)
         {
             NativeWindowHelper.ApplyWindows11Chrome(Handle, !Theme.IsLightTheme, Theme.BorderSubtle);

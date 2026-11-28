@@ -36,6 +36,7 @@ public sealed class AppearanceStudioPanel : FlowLayoutPanel
     private readonly PrecisionSlider _drawerWidthSlider;
     private readonly SegmentedSelector _titleDensitySelector;
     private readonly ToggleSwitch _showPillsToggle;
+    private readonly FlowLayoutPanel _youtubeLayoutContainer;
     private readonly SegmentedSelector _gridColsSelector;
     private readonly PrecisionSlider _thumbRadiusSlider;
     private readonly PrecisionSlider _playerRadiusSlider;
@@ -142,16 +143,15 @@ public sealed class AppearanceStudioPanel : FlowLayoutPanel
         var installedFonts = Theme.GetInstalledFontFamilies();
 
         Controls.Add(PanelLayoutHelper.CreateHintLabel(this, "Font UI Aplikasi (Toolbar, Sidebar, Drawer):"));
-        _uiFontCombo = new ComboBox
+        _uiFontCombo = ThemeBinder.BindFont(new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
             FlatStyle = FlatStyle.Flat,
             BackColor = Theme.SurfaceBg,
             ForeColor = Theme.TextPrimary,
-            Font = Theme.UiFont(8.5f),
             Size = LogicalToDeviceUnits(new Size(306, 28)),
             Margin = PanelLayoutHelper.ScalePadding(this, 0, 0, 0, 6)
-        };
+        }, 8.5f);
         foreach (var f in installedFonts)
         {
             _uiFontCombo.Items.Add(f);
@@ -183,16 +183,15 @@ public sealed class AppearanceStudioPanel : FlowLayoutPanel
         Controls.Add(_uiFontScaleSlider);
 
         Controls.Add(PanelLayoutHelper.CreateHintLabel(this, "Font Halaman YouTube / YT Music:"));
-        _pageFontCombo = new ComboBox
+        _pageFontCombo = ThemeBinder.BindFont(new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
             FlatStyle = FlatStyle.Flat,
             BackColor = Theme.SurfaceBg,
             ForeColor = Theme.TextPrimary,
-            Font = Theme.UiFont(8.5f),
             Size = LogicalToDeviceUnits(new Size(306, 28)),
             Margin = PanelLayoutHelper.ScalePadding(this, 0, 0, 0, 6)
-        };
+        }, 8.5f);
         _pageFontCombo.Items.Add("(Default Asli YouTube)");
         foreach (var f in installedFonts)
         {
@@ -229,7 +228,7 @@ public sealed class AppearanceStudioPanel : FlowLayoutPanel
         Controls.Add(PanelLayoutHelper.CreateDivider(this));
         Controls.Add(PanelLayoutHelper.CreateSectionHeader(this, "Modifikasi Layout Aplikasi", 2));
 
-        Controls.Add(PanelLayoutHelper.CreateHintLabel(this, "Posisi Sidebar / Navigation Rail:"));
+        Controls.Add(PanelLayoutHelper.CreateHintLabel(this, "Posisi Bilah Alat Studio (Sidebar):"));
         _railPosSelector = new SegmentedSelector
         {
             Size = LogicalToDeviceUnits(new Size(306, 30)),
@@ -251,7 +250,7 @@ public sealed class AppearanceStudioPanel : FlowLayoutPanel
 
         var (railExpRow, railExpToggle) = PanelLayoutHelper.CreateToggleRow(
             this,
-            "Sidebar Lebar dengan Label Teks",
+            "Bilah Alat Lebar dengan Label Teks",
             "Tampilkan nama menu di samping ikon (168 px)",
             _appearance.RailExpanded,
             Theme.AccentRed,
@@ -333,26 +332,11 @@ public sealed class AppearanceStudioPanel : FlowLayoutPanel
         Controls.Add(pillsRow);
 
         Controls.Add(PanelLayoutHelper.CreateDivider(this));
-        Controls.Add(PanelLayoutHelper.CreateSectionHeader(this, "Modifikasi Layout Halaman YouTube", 2));
-
-        Controls.Add(PanelLayoutHelper.CreateHintLabel(this, "Jumlah Kolom Video Beranda YouTube:"));
-        _gridColsSelector = new SegmentedSelector
-        {
-            Size = LogicalToDeviceUnits(new Size(306, 30)),
-            Margin = PanelLayoutHelper.ScalePadding(this, 0, 0, 0, 6)
-        };
-        _gridColsSelector.SetOptions([("0", "Auto"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6")], "0");
-        _gridColsSelector.SelectionChanged += (_, key) =>
-        {
-            if (_suppressEvents) return;
-            _appearance.HomeGridColumns = int.TryParse(key, out var c) ? c : 0;
-            _onPageAppearanceLive();
-        };
-        Controls.Add(_gridColsSelector);
+        Controls.Add(PanelLayoutHelper.CreateSectionHeader(this, "Modifikasi Layout Halaman", 2));
 
         _thumbRadiusSlider = new PrecisionSlider
         {
-            LabelText = "Radius Sudut Thumbnail",
+            LabelText = "Radius Sudut Thumbnail / Cover",
             Minimum = -1,
             Maximum = 20,
             DefaultValue = -1,
@@ -367,6 +351,33 @@ public sealed class AppearanceStudioPanel : FlowLayoutPanel
             _onPageAppearanceLive();
         };
         Controls.Add(_thumbRadiusSlider);
+
+        _youtubeLayoutContainer = new FlowLayoutPanel
+        {
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        Controls.Add(_youtubeLayoutContainer);
+
+        _youtubeLayoutContainer.Controls.Add(PanelLayoutHelper.CreateHintLabel(this, "Jumlah Kolom Video Beranda YouTube:"));
+        _gridColsSelector = new SegmentedSelector
+        {
+            Size = LogicalToDeviceUnits(new Size(306, 30)),
+            Margin = PanelLayoutHelper.ScalePadding(this, 0, 0, 0, 6)
+        };
+        _gridColsSelector.SetOptions([("0", "Auto"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6")], "0");
+        _gridColsSelector.SelectionChanged += (_, key) =>
+        {
+            if (_suppressEvents) return;
+            _appearance.HomeGridColumns = int.TryParse(key, out var c) ? c : 0;
+            _onPageAppearanceLive();
+        };
+        _youtubeLayoutContainer.Controls.Add(_gridColsSelector);
 
         _playerRadiusSlider = new PrecisionSlider
         {
@@ -384,7 +395,7 @@ public sealed class AppearanceStudioPanel : FlowLayoutPanel
             _appearance.PlayerRadiusPx = _playerRadiusSlider.Value;
             _onPageAppearanceLive();
         };
-        Controls.Add(_playerRadiusSlider);
+        _youtubeLayoutContainer.Controls.Add(_playerRadiusSlider);
 
         var (compactRow, compactToggle) = PanelLayoutHelper.CreateToggleRow(
             this,
@@ -399,7 +410,7 @@ public sealed class AppearanceStudioPanel : FlowLayoutPanel
                 _onPageAppearanceLive();
             });
         _compactWatchToggle = compactToggle;
-        Controls.Add(compactRow);
+        _youtubeLayoutContainer.Controls.Add(compactRow);
 
         var btnResetAll = PanelLayoutHelper.CreateButton(this, "Reset Semua Tampilan ke Default", VectorIcon.Reset, 306, 30);
         btnResetAll.IsDangerHover = true;
@@ -407,6 +418,18 @@ public sealed class AppearanceStudioPanel : FlowLayoutPanel
         Controls.Add(btnResetAll);
 
         SyncControlsFromModel();
+    }
+
+    public void SetWorkspaceMode(AppWorkspaceMode mode)
+    {
+        var isYoutube = mode == AppWorkspaceMode.YouTube;
+        if (_youtubeLayoutContainer.Visible != isYoutube)
+        {
+            _youtubeLayoutContainer.Visible = isYoutube;
+            _youtubeLayoutContainer.PerformLayout();
+            PerformLayout();
+            Parent?.PerformLayout();
+        }
     }
 
     public void SyncControlsFromModel()

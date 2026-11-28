@@ -15,6 +15,9 @@ public static class SelfCheckRunner
     public static int Run(string? logPath)
     {
         var exitCode = 1;
+        var prevLogging = AppLogger.FileLoggingEnabled;
+        AppLogger.FileLoggingEnabled = false;
+
         using var hostForm = new Form
         {
             ShowInTaskbar = false,
@@ -45,8 +48,15 @@ public static class SelfCheckRunner
             }
         };
 
-        Application.Run(hostForm);
-        return exitCode;
+        try
+        {
+            Application.Run(hostForm);
+            return exitCode;
+        }
+        finally
+        {
+            AppLogger.FileLoggingEnabled = prevLogging;
+        }
     }
 
     private static async Task<int> ExecuteChecksAsync(WebView2 webView, string? logPath)
@@ -66,7 +76,11 @@ public static class SelfCheckRunner
                 string.Equals(e.Name, "YTLite Adblock", StringComparison.OrdinalIgnoreCase));
             var extensionLoaded = adblockExt is not null && adblockExt.IsEnabled;
 
-            var youtubeLoaded = await NavigateAndWaitAsync(core, "https://www.youtube.com", TimeSpan.FromSeconds(25));
+            var (youtubeLoaded, youtubeNavStatus) = await NavigateAndWaitAsync(
+                core,
+                "https://www.youtube.com",
+                "youtube.com",
+                TimeSpan.FromSeconds(25));
 
             var ytInjected = false;
             for (var i = 0; i < 20; i++)
@@ -86,11 +100,23 @@ public static class SelfCheckRunner
                 core,
                 "(navigator.userAgentData?.brands || []).some(b => /WebView2/i.test(b.brand)) || /WebView/i.test(navigator.userAgent)");
 
-            var googleAuthLoaded = await NavigateAndWaitAsync(
+            var (googleAuthLoaded, googleNavStatus) = await NavigateAndWaitAsync(
                 core,
                 "https://accounts.google.com/ServiceLogin?service=youtube",
+                "accounts.google.com",
                 TimeSpan.FromSeconds(25));
-            await Task.Delay(1200);
+
+            for (var i = 0; i < 20; i++)
+            {
+                var ready = await EvalBoolAsync(
+                    core,
+                    "document.readyState === 'complete' && ((document.body && document.body.innerText.trim().length > 20) || Boolean(document.querySelector('input[type=\"email\"], #identifierId')))");
+                if (ready)
+                {
+                    break;
+                }
+                await Task.Delay(250);
+            }
 
             var ytInjectedOnAuth = await EvalBoolAsync(core, "Boolean(window.__YTLITE_LOADED__)");
             var authCheckJson = await core.ExecuteScriptAsync("""
@@ -102,10 +128,12 @@ public static class SelfCheckRunner
                     text.includes("browser atau aplikasi ini mungkin tidak aman") ||
                     text.includes("disallowed_useragent") ||
                     href.includes("disallowed_useragent");
+                  const hasEmailInput = Boolean(document.querySelector('input[type="email"], #identifierId'));
                   return {
                     url: location.href,
                     title: document.title,
-                    blocked
+                    blocked,
+                    hasEmailInput
                   };
                 })()
                 """);
@@ -113,6 +141,7 @@ public static class SelfCheckRunner
             using var authDoc = JsonDocument.Parse(authCheckJson);
             var authRoot = authDoc.RootElement;
             var googleAuthBlocked = authRoot.GetProperty("blocked").GetBoolean();
+            var googleAuthHasEmailInput = authRoot.GetProperty("hasEmailInput").GetBoolean();
             var finalGoogleAuthUrl = authRoot.GetProperty("url").GetString();
             var googleAuthTitle = authRoot.GetProperty("title").GetString();
 
@@ -135,11 +164,14 @@ public static class SelfCheckRunner
                 extensionName = adblockExt?.Name,
                 uaHasWebView2,
                 youtubeLoaded,
+                youtubeNavStatus,
                 ytLiteInjectedOnYouTube = ytInjected,
                 vp9Blocked,
                 av1Blocked,
                 h264Allowed,
                 googleAuthLoaded,
+                googleNavStatus,
+                googleAuthHasEmailInput,
                 ytLiteInjectedOnGoogleAuth = ytInjectedOnAuth,
                 googleAuthBlockedBySecurityCheck = googleAuthBlocked,
                 finalGoogleAuthUrl,
@@ -191,13 +223,33 @@ public static class SelfCheckRunner
         }
     }
 
-    private static async Task<bool> NavigateAndWaitAsync(CoreWebView2 core, string url, TimeSpan timeout)
+    private static async Task<(bool Success, string Status)> NavigateAndWaitAsync(
+        CoreWebView2 core,
+        string url,
+        string expectedHostContains,
+        TimeSpan timeout)
     {
-        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tcs = new TaskCompletionSource<(bool, string)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var seenStatuses = new List<string>();
 
         void Handler(object? sender, CoreWebView2NavigationCompletedEventArgs e)
         {
-            tcs.TrySetResult(e.IsSuccess);
+            seenStatuses.Add($"{(e.IsSuccess ? "OK" : "ERR")}:{e.WebErrorStatus}({core.Source})");
+
+            if (!e.IsSuccess &&
+                (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled ||
+                 e.WebErrorStatus == CoreWebView2WebErrorStatus.ConnectionAborted))
+            {
+                // Redirects (e.g. Google ServiceLogin -> /v3/signin/identifier) abort the initial hop.
+                return;
+            }
+
+            if (e.IsSuccess && !core.Source.Contains(expectedHostContains, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            tcs.TrySetResult((e.IsSuccess, string.Join(" -> ", seenStatuses)));
         }
 
         core.NavigationCompleted += Handler;
@@ -205,7 +257,11 @@ public static class SelfCheckRunner
         {
             core.Navigate(url);
             var completed = await Task.WhenAny(tcs.Task, Task.Delay(timeout));
-            return completed == tcs.Task && await tcs.Task;
+            if (completed == tcs.Task)
+            {
+                return await tcs.Task;
+            }
+            return (false, $"Timeout({string.Join(" -> ", seenStatuses)})");
         }
         finally
         {

@@ -8,6 +8,8 @@ public static class AppLogger
     private const long MaxLogBytes = 512 * 1024;
     private static readonly object Sync = new();
 
+    public static bool FileLoggingEnabled { get; set; } = true;
+
     private static string LogPath => Path.Combine(AppContext.BaseDirectory, "Data", "app.log");
 
     public static void Info(string message) => Write("INFO", message);
@@ -22,6 +24,10 @@ public static class AppLogger
 
     private static void Write(string level, string message)
     {
+        if (!FileLoggingEnabled)
+        {
+            return;
+        }
         try
         {
             lock (Sync)

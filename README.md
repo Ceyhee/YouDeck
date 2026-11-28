@@ -38,11 +38,6 @@ Bilah navigasi kontekstual khusus YouTube Music lengkap dengan Mini-Dock kontrol
 
 ![YouTube Music 10-Band EQ Studio](docs/screenshots/ytmusic-eq-studio.png)
 
-### 3. Informasi Aplikasi, Versi & Pembuat (`Tentang YouDeck`)
-Panel Tentang terintegrasi di dalam aplikasi untuk melihat versi terpasang (`v3.2.0`), detail pembuat (**Ceyhee**), lokasi penyimpanan portabel, serta pemeriksaan pembaruan langsung dari GitHub Releases.
-
-![Tentang YouDeck v3.2.0](docs/screenshots/appearance-and-about.png)
-
 ---
 
 ## Fitur Utama

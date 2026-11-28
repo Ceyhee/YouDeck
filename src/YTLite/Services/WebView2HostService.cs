@@ -19,6 +19,19 @@ public sealed record VideoInfoSnapshot(
 
 public sealed record HostHotkeyMessage(string Key, bool HadDomFullscreen);
 
+public sealed record MusicStateSnapshot(
+    bool IsMusicHost,
+    string Title,
+    string Artist,
+    string CoverUrl,
+    int CurrentTime,
+    int Duration,
+    bool Paused,
+    bool Liked,
+    bool Disliked,
+    string RepeatMode,
+    bool Shuffled);
+
 /// <summary>
 /// Manages WebView2 environment creation, clean Edge UA/CDP masking, MV3 extension lifecycle,
 /// script injection, command bridge, RAM trimming, and tray suspension.
@@ -55,6 +68,7 @@ public sealed class WebView2HostService
     public event EventHandler<int>? BlockedAdsDeltaReceived;
     public event EventHandler? VideoEndedReceived;
     public event EventHandler<HostHotkeyMessage>? HotkeyReceived;
+    public event EventHandler<MusicStateSnapshot>? MusicStateReceived;
 
     public async Task InitializeAsync(AppSettings settings)
     {
@@ -114,7 +128,39 @@ public sealed class WebView2HostService
         }
     }
 
-    public async Task ApplyLiveVideoFiltersOnlyAsync(VideoFilterSettings filters)
+    public Task ApplyLiveVideoFiltersOnlyAsync(VideoFilterSettings filters) =>
+        ExecuteLiveUpdaterAsync("__YTLITE_APPLY_VIDEO_FILTERS__", new
+        {
+            enabled = filters.Enabled,
+            sharpen = filters.Sharpen,
+            brightness = filters.Brightness,
+            contrast = filters.Contrast,
+            saturation = filters.Saturation,
+            gamma = filters.Gamma,
+            warmth = filters.Warmth,
+            hue = filters.Hue,
+            grayscale = filters.Grayscale
+        }, nameof(ApplyLiveVideoFiltersOnlyAsync));
+
+    public Task ApplyLiveAppearanceOnlyAsync(AppSettings settings) =>
+        ExecuteLiveUpdaterAsync(
+            "__YTLITE_APPLY_APPEARANCE__",
+            ScriptConfigBuilder.BuildAppearancePayload(settings.Appearance),
+            nameof(ApplyLiveAppearanceOnlyAsync));
+
+    public Task ApplyLiveAudioEqOnlyAsync(AudioEqSettings eq) =>
+        ExecuteLiveUpdaterAsync(
+            "__YTLITE_APPLY_AUDIO_EQ__",
+            ScriptConfigBuilder.BuildAudioEqPayload(eq),
+            nameof(ApplyLiveAudioEqOnlyAsync));
+
+    public Task ApplyLiveMusicOnlyAsync(MusicSettings music) =>
+        ExecuteLiveUpdaterAsync(
+            "__YTLITE_APPLY_MUSIC__",
+            ScriptConfigBuilder.BuildMusicPayload(music),
+            nameof(ApplyLiveMusicOnlyAsync));
+
+    private async Task ExecuteLiveUpdaterAsync(string fnName, object payload, string callerName)
     {
         var core = _webView.IsDisposed ? null : _webView.CoreWebView2;
         if (core is null)
@@ -124,23 +170,12 @@ public sealed class WebView2HostService
 
         try
         {
-            var json = JsonSerializer.Serialize(new
-            {
-                enabled = filters.Enabled,
-                sharpen = filters.Sharpen,
-                brightness = filters.Brightness,
-                contrast = filters.Contrast,
-                saturation = filters.Saturation,
-                gamma = filters.Gamma,
-                warmth = filters.Warmth,
-                hue = filters.Hue,
-                grayscale = filters.Grayscale
-            });
-            await core.ExecuteScriptAsync($"window.__YTLITE_APPLY_VIDEO_FILTERS__?.({json});");
+            var json = JsonSerializer.Serialize(payload);
+            await core.ExecuteScriptAsync($"window.{fnName}?.({json});");
         }
         catch (Exception ex)
         {
-            AppLogger.Error("ApplyLiveVideoFiltersOnlyAsync failed", ex);
+            AppLogger.Error($"{callerName} failed", ex);
         }
     }
 
@@ -560,6 +595,22 @@ public sealed class WebView2HostService
                                    fsProp.ValueKind == JsonValueKind.True;
                     HotkeyReceived?.Invoke(this, new HostHotkeyMessage(key, hadDomFs));
                 }
+            }
+            else if (string.Equals(type, "musicState", StringComparison.Ordinal))
+            {
+                var snapshot = new MusicStateSnapshot(
+                    IsMusicHost: root.TryGetProperty("isMusicHost", out var mh) && mh.ValueKind == JsonValueKind.True,
+                    Title: root.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "",
+                    Artist: root.TryGetProperty("artist", out var a) ? a.GetString() ?? "" : "",
+                    CoverUrl: root.TryGetProperty("coverUrl", out var cu) ? cu.GetString() ?? "" : "",
+                    CurrentTime: root.TryGetProperty("currentTime", out var ct) && ct.TryGetInt32(out var cti) ? cti : 0,
+                    Duration: root.TryGetProperty("duration", out var d) && d.TryGetInt32(out var di) ? di : 0,
+                    Paused: root.TryGetProperty("paused", out var p) && p.ValueKind == JsonValueKind.True,
+                    Liked: root.TryGetProperty("liked", out var l) && l.ValueKind == JsonValueKind.True,
+                    Disliked: root.TryGetProperty("disliked", out var dl) && dl.ValueKind == JsonValueKind.True,
+                    RepeatMode: root.TryGetProperty("repeatMode", out var rm) ? rm.GetString() ?? "OFF" : "OFF",
+                    Shuffled: root.TryGetProperty("shuffled", out var sh) && sh.ValueKind == JsonValueKind.True);
+                MusicStateReceived?.Invoke(this, snapshot);
             }
         }
         catch

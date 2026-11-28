@@ -110,7 +110,7 @@ public sealed class SegmentedSelector : Control
         var radius = 6f * scale;
 
         using (var bgPath = Theme.CreateRoundedPath(outerRect, radius))
-        using (var bgBrush = new SolidBrush(Color.FromArgb(20, 20, 22)))
+        using (var bgBrush = new SolidBrush(Theme.SegmentWellBg))
         using (var borderPen = new Pen(Theme.BorderHairline, 1f))
         {
             g.FillPath(bgBrush, bgPath);

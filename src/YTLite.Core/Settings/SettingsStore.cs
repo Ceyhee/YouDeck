@@ -103,6 +103,9 @@ public static class SettingsStore
         settings.VideoFilters ??= new VideoFilterSettings();
         settings.ContentFilters ??= new ContentFilterSettings();
         settings.SponsorBlock ??= new SponsorBlockSettings();
+        settings.Appearance ??= new AppearanceSettings();
+        settings.AudioEq ??= new AudioEqSettings();
+        settings.Music ??= new MusicSettings();
         settings.ContentFilters.BlockedTerms ??= [];
         settings.ContentFilters.CustomCss ??= string.Empty;
 
@@ -139,6 +142,36 @@ public static class SettingsStore
         settings.VideoFilters.Warmth = Math.Clamp(settings.VideoFilters.Warmth, 0, 60);
         settings.VideoFilters.Hue = Math.Clamp(settings.VideoFilters.Hue, -180, 180);
         settings.VideoFilters.Grayscale = Math.Clamp(settings.VideoFilters.Grayscale, 0, 100);
+
+        var ap = settings.Appearance;
+        var basePreset = ThemePresets.GetById(ap.ThemePresetId);
+        ap.ThemePresetId = basePreset.Id;
+        ap.AccentColorHex = ThemePresets.NormalizeHex(ap.AccentColorHex, basePreset.AccentHex);
+        ap.ChromeColorHex = ThemePresets.NormalizeHex(ap.ChromeColorHex, basePreset.ChromeHex);
+        ap.CanvasColorHex = ThemePresets.NormalizeHex(ap.CanvasColorHex, basePreset.CanvasHex);
+        ap.TextColorHex = ThemePresets.NormalizeHex(ap.TextColorHex, basePreset.TextHex);
+        ap.UiFontFamily = string.IsNullOrWhiteSpace(ap.UiFontFamily) ? "Segoe UI" : ap.UiFontFamily.Trim();
+        ap.UiFontScalePercent = Math.Clamp(ap.UiFontScalePercent, 85, 130);
+        ap.PageFontFamily = ap.PageFontFamily?.Trim() ?? string.Empty;
+        ap.PageFontScalePercent = Math.Clamp(ap.PageFontScalePercent, 85, 130);
+        ap.DrawerWidth = Math.Clamp(ap.DrawerWidth, 340, 440);
+        ap.HomeGridColumns = ap.HomeGridColumns is >= 3 and <= 6 ? ap.HomeGridColumns : 0;
+        ap.ThumbnailRadiusPx = Math.Clamp(ap.ThumbnailRadiusPx, -1, 20);
+        ap.PlayerRadiusPx = Math.Clamp(ap.PlayerRadiusPx, -1, 20);
+
+        var bands = new int[10];
+        if (settings.AudioEq.BandsDb is { Length: > 0 } rawBands)
+        {
+            var copyLen = Math.Min(10, rawBands.Length);
+            for (var i = 0; i < copyLen; i++)
+            {
+                bands[i] = Math.Clamp(rawBands[i], -12, 12);
+            }
+        }
+        settings.AudioEq.BandsDb = bands;
+        settings.AudioEq.ActivePreset = string.IsNullOrWhiteSpace(settings.AudioEq.ActivePreset)
+            ? "flat"
+            : settings.AudioEq.ActivePreset.Trim();
     }
 
     private static bool HasPropertyIgnoreCase(JsonElement obj, string name)

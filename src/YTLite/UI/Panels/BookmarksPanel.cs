@@ -64,14 +64,14 @@ public sealed class BookmarksPanel : FlowLayoutPanel
         Controls.Add(PanelLayoutHelper.CreateDivider(this));
         Controls.Add(PanelLayoutHelper.CreateSectionHeader(this, "Daftar Bookmark Lokal", 2));
 
-        _emptyLabel = new Label
+        _emptyLabel = ThemeBinder.BindFont(new Label
         {
             Text = "Belum ada bookmark tersimpan.",
             AutoSize = true,
             ForeColor = Theme.TextMuted,
-            Font = Theme.UiFont(8.25f),
+            Tag = ThemeBinder.RoleTextMuted,
             Margin = PanelLayoutHelper.ScalePadding(this, 0, 6, 0, 6)
-        };
+        }, 8.25f);
         Controls.Add(_emptyLabel);
 
         _listPanel = new FlowLayoutPanel
@@ -107,6 +107,7 @@ public sealed class BookmarksPanel : FlowLayoutPanel
             {
                 Size = LogicalToDeviceUnits(new Size(306, cardHeight)),
                 BackColor = Theme.SurfaceBg,
+                Tag = ThemeBinder.RoleSurface,
                 Cursor = Cursors.Hand,
                 Margin = PanelLayoutHelper.ScalePadding(this, 0, 3, 0, 3),
                 Padding = PanelLayoutHelper.ScalePadding(this, 10, 6, 34, 6)
@@ -117,17 +118,17 @@ public sealed class BookmarksPanel : FlowLayoutPanel
                 e.Graphics.DrawRectangle(pen, 0, 0, card.Width - 1, card.Height - 1);
             };
 
-            var titleLbl = new Label
+            var titleLbl = ThemeBinder.BindFont(new Label
             {
                 Text = item.Title,
                 AutoSize = false,
                 Size = LogicalToDeviceUnits(new Size(262, 20)),
                 Location = new Point(LogicalToDeviceUnits(10), LogicalToDeviceUnits(6)),
                 ForeColor = Theme.TextPrimary,
-                Font = Theme.UiFont(8.5f, FontStyle.Bold),
+                Tag = ThemeBinder.RoleTextPrimary,
                 AutoEllipsis = true,
                 Cursor = Cursors.Hand
-            };
+            }, 8.5f, FontStyle.Bold);
 
             var tsText = BookmarkStore.FormatTimestamp(item.TimestampSeconds);
             var subText = string.IsNullOrWhiteSpace(item.Channel) ? tsText : $"{tsText}  •  {item.Channel}";

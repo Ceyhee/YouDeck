@@ -92,7 +92,7 @@ public sealed class ChromeRevealOverlayForm : Form
             Margin = new Padding(0)
         };
         _btnClose.Click += (_, _) => _onClose();
-        _toolTip.SetToolTip(_btnClose, "Tutup YTLite");
+        _toolTip.SetToolTip(_btnClose, "Tutup YouDeck");
 
         flow.Controls.AddRange([_btnRestore, _btnMinimize, _btnClose]);
         Controls.Add(flow);

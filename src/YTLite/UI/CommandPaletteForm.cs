@@ -33,7 +33,7 @@ public sealed class CommandPaletteForm : Form
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         Size = LogicalToDeviceUnits(new Size(560, 404));
-        BackColor = Color.FromArgb(20, 20, 22);
+        BackColor = Theme.PaletteBg;
         Padding = new Padding(1);
         KeyPreview = true;
 
@@ -84,7 +84,7 @@ public sealed class CommandPaletteForm : Form
         {
             Dock = DockStyle.Fill,
             BorderStyle = BorderStyle.None,
-            BackColor = Color.FromArgb(20, 20, 22),
+            BackColor = Theme.PaletteBg,
             ForeColor = Theme.TextPrimary,
             DrawMode = DrawMode.OwnerDrawFixed,
             ItemHeight = LogicalToDeviceUnits(46),
@@ -97,7 +97,7 @@ public sealed class CommandPaletteForm : Form
         Controls.Add(_resultsList);
         Controls.Add(searchRow);
 
-        HandleCreated += (_, _) => NativeWindowHelper.ApplyWindows11Chrome(Handle);
+        HandleCreated += (_, _) => NativeWindowHelper.ApplyWindows11Chrome(Handle, !Theme.IsLightTheme, Theme.BorderHairline);
         Shown += (_, _) =>
         {
             RefreshResults();
@@ -201,7 +201,7 @@ public sealed class CommandPaletteForm : Form
         var selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
         var g = e.Graphics;
 
-        using (var bg = new SolidBrush(selected ? Theme.ControlActiveBg : Color.FromArgb(20, 20, 22)))
+        using (var bg = new SolidBrush(selected ? Theme.ControlActiveBg : Theme.PaletteBg))
         {
             g.FillRectangle(bg, e.Bounds);
         }

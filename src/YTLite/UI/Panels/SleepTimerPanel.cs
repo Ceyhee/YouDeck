@@ -68,7 +68,7 @@ public sealed class SleepTimerPanel : FlowLayoutPanel
             Margin = PanelLayoutHelper.ScalePadding(this, 0, 2, 0, 10)
         };
         _actionSelector.SetOptions(
-            [("pause", "Pause Video"), ("close", "Tutup YTLite")],
+            [("pause", "Pause Video"), ("close", "Tutup YouDeck")],
             "pause");
         _actionSelector.SelectionChanged += (_, key) =>
         {
@@ -83,7 +83,7 @@ public sealed class SleepTimerPanel : FlowLayoutPanel
 
         Controls.Add(PanelLayoutHelper.CreateDivider(this));
 
-        _statusReadout = new Label
+        _statusReadout = ThemeBinder.BindFont(new Label
         {
             Text = "Timer: Nonaktif",
             AutoSize = false,
@@ -91,9 +91,9 @@ public sealed class SleepTimerPanel : FlowLayoutPanel
             TextAlign = ContentAlignment.MiddleCenter,
             BackColor = Theme.SurfaceBg,
             ForeColor = Theme.TextSecondary,
-            Font = Theme.MonoFont(11f, FontStyle.Bold),
+            Tag = ThemeBinder.RoleSurface,
             Margin = PanelLayoutHelper.ScalePadding(this, 0, 4, 0, 8)
-        };
+        }, 11f, FontStyle.Bold, isMono: true);
         Controls.Add(_statusReadout);
 
         _btnCancel = PanelLayoutHelper.CreateButton(this, "Batalkan Sleep Timer", VectorIcon.WinClose, 306, 30);

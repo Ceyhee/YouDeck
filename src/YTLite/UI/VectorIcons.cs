@@ -30,7 +30,25 @@ public enum VectorIcon
     Trash,
     Reset,
     Compare,
-    BrandPlay
+    BrandPlay,
+    MusicNote,
+    Explore,
+    Library,
+    LikedSongs,
+    Palette,
+    Equalizer,
+    Lyrics,
+    Play,
+    Pause,
+    PrevTrack,
+    NextTrack,
+    ThumbsUp,
+    ThumbsDown,
+    Shuffle,
+    Repeat,
+    FolderOpen,
+    ExternalOpen,
+    CheckCircle
 }
 
 /// <summary>
@@ -263,8 +281,121 @@ public static class VectorIcons
                     }
                     using (var white = new SolidBrush(Color.White))
                     {
-                        g.FillPolygon(white, [new PointF(6.6f, 5.5f), new PointF(6.6f, 10.5f), new PointF(10.6f, 8f)]);
+                        g.FillPolygon(white, [new PointF(6.4f, 5.5f), new PointF(6.4f, 10.5f), new PointF(10.4f, 8f)]);
                     }
+                    break;
+
+                case VectorIcon.MusicNote:
+                    g.DrawLines(pen, [new PointF(6f, 11.5f), new PointF(6f, 3.6f), new PointF(12.5f, 2.4f), new PointF(12.5f, 10.2f)]);
+                    g.DrawEllipse(pen, 2.8f, 10.2f, 3.4f, 3f);
+                    g.DrawEllipse(pen, 9.3f, 9f, 3.4f, 3f);
+                    break;
+
+                case VectorIcon.Explore:
+                    g.DrawEllipse(pen, 2.2f, 2.2f, 11.6f, 11.6f);
+                    g.FillPolygon(brush, [new PointF(6.2f, 6.2f), new PointF(11f, 5f), new PointF(9.8f, 9.8f), new PointF(5f, 11f)]);
+                    break;
+
+                case VectorIcon.Library:
+                    g.DrawLine(pen, 4f, 2.5f, 12f, 2.5f);
+                    g.DrawLine(pen, 3f, 5f, 13f, 5f);
+                    using (var libBox = Theme.CreateRoundedPath(new RectangleF(2.4f, 7f, 11.2f, 6.6f), 1.4f))
+                    {
+                        g.DrawPath(pen, libBox);
+                    }
+                    g.DrawLine(pen, 6f, 9.2f, 10f, 9.2f);
+                    g.DrawLine(pen, 6f, 11.4f, 9f, 11.4f);
+                    break;
+
+                case VectorIcon.LikedSongs:
+                    using (var heart = new GraphicsPath())
+                    {
+                        heart.AddBezier(8f, 13.4f, 3f, 10.2f, 2f, 6.8f, 4f, 4.4f);
+                        heart.AddBezier(4f, 4.4f, 5.6f, 2.7f, 7.6f, 3.4f, 8f, 5f);
+                        heart.AddBezier(8f, 5f, 8.4f, 3.4f, 10.4f, 2.7f, 12f, 4.4f);
+                        heart.AddBezier(12f, 4.4f, 14f, 6.8f, 13f, 10.2f, 8f, 13.4f);
+                        g.DrawPath(pen, heart);
+                    }
+                    break;
+
+                case VectorIcon.Palette:
+                    g.DrawArc(pen, 2.3f, 2.3f, 11.4f, 11.4f, 110f, 300f);
+                    g.FillEllipse(brush, 5f, 5f, 1.8f, 1.8f);
+                    g.FillEllipse(brush, 8.8f, 4.5f, 1.8f, 1.8f);
+                    g.FillEllipse(brush, 10.4f, 7.6f, 1.8f, 1.8f);
+                    g.FillEllipse(brush, 5.5f, 9.3f, 2f, 2f);
+                    break;
+
+                case VectorIcon.Equalizer:
+                    g.DrawLine(pen, 3.5f, 12.8f, 3.5f, 5.8f);
+                    g.DrawLine(pen, 6.5f, 12.8f, 6.5f, 3.2f);
+                    g.DrawLine(pen, 9.5f, 12.8f, 9.5f, 7.5f);
+                    g.DrawLine(pen, 12.5f, 12.8f, 12.5f, 4.2f);
+                    break;
+
+                case VectorIcon.Lyrics:
+                    g.DrawLine(pen, 2.8f, 4.2f, 13.2f, 4.2f);
+                    g.DrawLine(pen, 2.8f, 8f, 10.8f, 8f);
+                    g.DrawLine(pen, 2.8f, 11.8f, 8.2f, 11.8f);
+                    g.FillEllipse(brush, 10.8f, 10.3f, 2.8f, 2.8f);
+                    break;
+
+                case VectorIcon.Play:
+                    g.FillPolygon(brush, [new PointF(5f, 3.2f), new PointF(5f, 12.8f), new PointF(12.6f, 8f)]);
+                    break;
+
+                case VectorIcon.Pause:
+                    g.FillRectangle(brush, 4.2f, 3.4f, 2.6f, 9.2f);
+                    g.FillRectangle(brush, 9.2f, 3.4f, 2.6f, 9.2f);
+                    break;
+
+                case VectorIcon.PrevTrack:
+                    g.FillRectangle(brush, 3f, 3.6f, 1.8f, 8.8f);
+                    g.FillPolygon(brush, [new PointF(12.6f, 3.6f), new PointF(12.6f, 12.4f), new PointF(5.4f, 8f)]);
+                    break;
+
+                case VectorIcon.NextTrack:
+                    g.FillPolygon(brush, [new PointF(3.4f, 3.6f), new PointF(3.4f, 12.4f), new PointF(10.6f, 8f)]);
+                    g.FillRectangle(brush, 11.2f, 3.6f, 1.8f, 8.8f);
+                    break;
+
+                case VectorIcon.ThumbsUp:
+                    g.DrawRectangle(pen, 2.6f, 7.4f, 2.6f, 5.8f);
+                    g.DrawLines(pen, [new PointF(5.4f, 7.4f), new PointF(7.6f, 3f), new PointF(9.2f, 3.3f), new PointF(8.6f, 6.4f), new PointF(12.8f, 6.4f), new PointF(12f, 13.2f), new PointF(5.4f, 13.2f)]);
+                    break;
+
+                case VectorIcon.ThumbsDown:
+                    g.DrawRectangle(pen, 2.6f, 2.8f, 2.6f, 5.8f);
+                    g.DrawLines(pen, [new PointF(5.4f, 8.6f), new PointF(7.6f, 13f), new PointF(9.2f, 12.7f), new PointF(8.6f, 9.6f), new PointF(12.8f, 9.6f), new PointF(12f, 2.8f), new PointF(5.4f, 2.8f)]);
+                    break;
+
+                case VectorIcon.Shuffle:
+                    g.DrawLines(pen, [new PointF(2.5f, 4.5f), new PointF(6f, 4.5f), new PointF(10f, 11.5f), new PointF(13.2f, 11.5f)]);
+                    g.DrawLines(pen, [new PointF(2.5f, 11.5f), new PointF(6f, 11.5f), new PointF(10f, 4.5f), new PointF(13.2f, 4.5f)]);
+                    g.DrawLines(pen, [new PointF(11.4f, 2.8f), new PointF(13.5f, 4.5f), new PointF(11.4f, 6.2f)]);
+                    g.DrawLines(pen, [new PointF(11.4f, 9.8f), new PointF(13.5f, 11.5f), new PointF(11.4f, 13.2f)]);
+                    break;
+
+                case VectorIcon.Repeat:
+                    g.DrawLines(pen, [new PointF(3f, 7.5f), new PointF(3f, 4.5f), new PointF(12.5f, 4.5f)]);
+                    g.DrawLines(pen, [new PointF(10.5f, 2.7f), new PointF(12.8f, 4.5f), new PointF(10.5f, 6.3f)]);
+                    g.DrawLines(pen, [new PointF(13f, 8.5f), new PointF(13f, 11.5f), new PointF(3.5f, 11.5f)]);
+                    g.DrawLines(pen, [new PointF(5.5f, 9.7f), new PointF(3.2f, 11.5f), new PointF(5.5f, 13.3f)]);
+                    break;
+
+                case VectorIcon.FolderOpen:
+                    g.DrawLines(pen, [new PointF(2.2f, 4.2f), new PointF(2.2f, 12.6f), new PointF(13.6f, 12.6f), new PointF(13.6f, 5.8f), new PointF(7.8f, 5.8f), new PointF(6.4f, 4.2f), new PointF(2.2f, 4.2f)]);
+                    break;
+
+                case VectorIcon.ExternalOpen:
+                    g.DrawLines(pen, [new PointF(9.5f, 2.8f), new PointF(13.2f, 2.8f), new PointF(13.2f, 6.5f)]);
+                    g.DrawLine(pen, 7.5f, 8.5f, 13.2f, 2.8f);
+                    g.DrawLines(pen, [new PointF(7f, 3.8f), new PointF(3f, 3.8f), new PointF(3f, 13f), new PointF(12.2f, 13f), new PointF(12.2f, 9f)]);
+                    break;
+
+                case VectorIcon.CheckCircle:
+                    g.DrawEllipse(pen, 2.4f, 2.4f, 11.2f, 11.2f);
+                    g.DrawLines(pen, [new PointF(5.2f, 8.2f), new PointF(7.2f, 10.2f), new PointF(11f, 5.8f)]);
                     break;
             }
         }

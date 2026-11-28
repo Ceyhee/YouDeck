@@ -155,14 +155,14 @@ public static class NativeWindowHelper
 
     public static void ApplyDarkTitleBar(IntPtr hwnd) => ApplyWindows11Chrome(hwnd);
 
-    public static void ApplyWindows11Chrome(IntPtr hwnd)
+    public static void ApplyWindows11Chrome(IntPtr hwnd, bool isDark = true, Color? borderColor = null)
     {
         if (hwnd == IntPtr.Zero)
         {
             return;
         }
 
-        int useDark = 1;
+        int useDark = isDark ? 1 : 0;
         if (DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref useDark, sizeof(int)) != 0)
         {
             _ = DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkModeFallback, ref useDark, sizeof(int));
@@ -171,8 +171,8 @@ public static class NativeWindowHelper
         int roundPref = DwmwcpRound;
         _ = DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref roundPref, sizeof(int));
 
-        // Subtle #262626 hairline border around window on Windows 11.
-        int borderColorRef = 0x00262626;
+        var bc = borderColor ?? Color.FromArgb(0x26, 0x26, 0x26);
+        int borderColorRef = (bc.B << 16) | (bc.G << 8) | bc.R;
         _ = DwmSetWindowAttribute(hwnd, DwmwaBorderColor, ref borderColorRef, sizeof(int));
     }
 

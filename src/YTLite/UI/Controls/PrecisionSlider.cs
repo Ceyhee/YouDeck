@@ -195,7 +195,7 @@ public sealed class PrecisionSlider : Control
         var trackRect = new RectangleF(pad, trackY - trackH / 2f, trackW, trackH);
 
         using (var bgPath = Theme.CreateRoundedPath(trackRect, trackH / 2f))
-        using (var bgBrush = new SolidBrush(Color.FromArgb(46, 46, 50)))
+        using (var bgBrush = new SolidBrush(Theme.TrackBg))
         {
             g.FillPath(bgBrush, bgPath);
         }

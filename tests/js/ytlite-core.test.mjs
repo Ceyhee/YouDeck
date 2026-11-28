@@ -293,3 +293,96 @@ test("classifyHostHotkey identifies F11, Escape, and Ctrl+Shift+T without hijack
   assert.equal(core.classifyHostHotkey(" ", "Space", false, false, false), null);
   assert.equal(core.classifyHostHotkey("k", "KeyK", false, false, false), null);
 });
+
+test("isYouTubeMusicHostname and needsAudioProcessing validate hosts and zero-overhead audio gate", () => {
+  assert.equal(core.isYouTubeMusicHostname("music.youtube.com"), true);
+  assert.equal(core.isYouTubeMusicHostname("www.youtube.com"), false);
+  assert.equal(core.isYouTubeMusicHostname(""), false);
+
+  assert.equal(core.needsAudioProcessing(100, { enabled: false, compressorEnabled: false, bandsDb: [0, 0] }), false);
+  assert.equal(core.needsAudioProcessing(100, { enabled: true, compressorEnabled: false, bandsDb: [0, 0, 0] }), false);
+  assert.equal(core.needsAudioProcessing(120, { enabled: false, compressorEnabled: false, bandsDb: [0] }), true);
+  assert.equal(core.needsAudioProcessing(100, { enabled: true, compressorEnabled: false, bandsDb: [0, 4, 0] }), true);
+  assert.equal(core.needsAudioProcessing(100, { enabled: false, compressorEnabled: true, bandsDb: [0] }), true);
+});
+
+test("buildAppearanceCss emits synced theme vars, sanitized fonts, grid columns, and radii", () => {
+  const defaultCss = core.buildAppearanceCss(
+    {
+      presetId: "obsidian",
+      isLight: false,
+      useCustomColors: false,
+      syncPageColors: true,
+      accentHex: "#E62E2D",
+      chromeHex: "#121212",
+      canvasHex: "#0F0F0F",
+      surfaceHex: "#1C1C1C",
+      textHex: "#EDEDED",
+      pageFontFamily: "",
+      pageFontScalePercent: 100,
+      homeGridColumns: 0,
+      thumbnailRadiusPx: -1,
+      playerRadiusPx: -1,
+      compactWatchLayout: false
+    },
+    false
+  );
+  assert.equal(defaultCss.trim(), "");
+
+  const customCss = core.buildAppearanceCss(
+    {
+      presetId: "nord",
+      isLight: false,
+      useCustomColors: true,
+      syncPageColors: true,
+      accentHex: "#88C0D0",
+      chromeHex: "#242B38",
+      canvasHex: "#1E2430",
+      surfaceHex: "#323C4E",
+      textHex: "#ECEFF4",
+      pageFontFamily: "Segoe UI; } body { display:none",
+      pageFontScalePercent: 115,
+      homeGridColumns: 5,
+      thumbnailRadiusPx: 14,
+      playerRadiusPx: 12,
+      compactWatchLayout: true
+    },
+    true
+  );
+
+  assert.match(customCss, /#88C0D0/);
+  assert.match(customCss, /--yt-spec-base-background:\s*#1E2430/);
+  assert.match(customCss, /--ytd-rich-grid-items-per-row:\s*5/);
+  assert.match(customCss, /border-radius:\s*14px/);
+  assert.match(customCss, /border-radius:\s*12px/);
+  assert.match(customCss, /115%/);
+  assert.doesNotMatch(customCss, /display:none/);
+});
+
+test("parseLrcLines and findActiveLrcLineIndex parse timestamps and locate current lyric line", () => {
+  const lrc = [
+    "[ti:Sample Song]",
+    "[00:05.50] First line",
+    "[00:12.00] Second line",
+    "[01:02.25] Third line"
+  ].join("\n");
+
+  const lines = core.parseLrcLines(lrc);
+  assert.equal(lines.length, 3);
+  assert.equal(lines[0].timeSec, 5.5);
+  assert.equal(lines[0].text, "First line");
+  assert.equal(lines[2].timeSec, 62.25);
+
+  assert.equal(core.findActiveLrcLineIndex(lines, 2.0), -1);
+  assert.equal(core.findActiveLrcLineIndex(lines, 5.5), 0);
+  assert.equal(core.findActiveLrcLineIndex(lines, 14.0), 1);
+  assert.equal(core.findActiveLrcLineIndex(lines, 70.0), 2);
+});
+
+test("classifyHostHotkey handles mode switching and music transport shortcuts", () => {
+  assert.equal(core.classifyHostHotkey("1", "Digit1", true, false, false), "SwitchYouTube");
+  assert.equal(core.classifyHostHotkey("2", "Digit2", true, false, false), "SwitchMusic");
+  assert.equal(core.classifyHostHotkey("P", "KeyP", false, true, true), "MusicPlayPause");
+  assert.equal(core.classifyHostHotkey("ArrowRight", "ArrowRight", false, true, true), "MusicNext");
+  assert.equal(core.classifyHostHotkey("ArrowLeft", "ArrowLeft", false, true, true), "MusicPrev");
+});

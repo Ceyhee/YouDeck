@@ -36,7 +36,7 @@ public sealed class AuthPopupForm : Form
 
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = "Login Google - YTLite";
+        Text = "Login Google - YouDeck";
         Size = LogicalToDeviceUnits(new Size(520, 680));
         StartPosition = FormStartPosition.CenterParent;
         BackColor = Theme.ChromeBg;
@@ -73,7 +73,7 @@ public sealed class AuthPopupForm : Form
             {
                 if (!IsDisposed && !string.IsNullOrWhiteSpace(core.DocumentTitle))
                 {
-                    Text = $"{core.DocumentTitle} - YTLite";
+                    Text = $"{core.DocumentTitle} - YouDeck";
                 }
             };
 

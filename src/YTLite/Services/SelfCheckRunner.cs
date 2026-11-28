@@ -102,10 +102,31 @@ public static class SelfCheckRunner
             var h264Allowed = await EvalBoolAsync(core, "MediaSource.isTypeSupported('video/mp4; codecs=\"avc1.42E01E\"')");
             var commandBridgeReady = await EvalBoolAsync(
                 core,
-                "Boolean(window.__YTLITE_CMD__ && typeof window.__YTLITE_CMD__.setVolumeBoost === 'function' && typeof window.__YTLITE_CMD__.captureFramePng === 'function')");
+                "Boolean(window.__YTLITE_CMD__ && typeof window.__YTLITE_CMD__.setVolumeBoost === 'function' && typeof window.__YTLITE_CMD__.captureFramePng === 'function' && typeof window.__YTLITE_APPLY_APPEARANCE__ === 'function' && typeof window.__YTLITE_APPLY_AUDIO_EQ__ === 'function')");
             var uaHasWebView2 = await EvalBoolAsync(
                 core,
                 "(navigator.userAgentData?.brands || []).some(b => /WebView2/i.test(b.brand)) || /WebView/i.test(navigator.userAgent)");
+
+            var (ytMusicLoaded, ytMusicNavStatus) = await NavigateAndWaitAsync(
+                core,
+                "https://music.youtube.com",
+                "music.youtube.com",
+                TimeSpan.FromSeconds(25));
+
+            var ytInjectedOnMusic = false;
+            for (var i = 0; i < 20; i++)
+            {
+                ytInjectedOnMusic = await EvalBoolAsync(core, "Boolean(window.__YTLITE_LOADED__)");
+                if (ytInjectedOnMusic)
+                {
+                    break;
+                }
+                await Task.Delay(250);
+            }
+
+            var musicBridgeReady = await EvalBoolAsync(
+                core,
+                "Boolean(window.__YTLITE_CMD__ && typeof window.__YTLITE_CMD__.musicTogglePlay === 'function' && typeof window.__YTLITE_CMD__.musicNext === 'function' && typeof window.__YTLITE_APPLY_MUSIC__ === 'function')");
 
             var (googleAuthLoaded, googleNavStatus) = await NavigateAndWaitAsync(
                 core,
@@ -162,6 +183,9 @@ public static class SelfCheckRunner
                 vp9Allowed &&
                 h264Allowed &&
                 commandBridgeReady &&
+                ytMusicLoaded &&
+                ytInjectedOnMusic &&
+                musicBridgeReady &&
                 googleAuthLoaded &&
                 !ytInjectedOnAuth &&
                 !googleAuthBlocked;
@@ -183,6 +207,10 @@ public static class SelfCheckRunner
                 vp9Allowed,
                 h264Allowed,
                 commandBridgeReady,
+                ytMusicLoaded,
+                ytMusicNavStatus,
+                ytLiteInjectedOnMusic = ytInjectedOnMusic,
+                musicBridgeReady,
                 googleAuthLoaded,
                 googleNavStatus,
                 googleAuthHasEmailInput,

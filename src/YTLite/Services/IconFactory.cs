@@ -16,16 +16,19 @@ public static class IconFactory
 
     public static Icon CreateAppIcon()
     {
-        var icoPath = Path.Combine(AppContext.BaseDirectory, "assets", "ytlite.ico");
-        if (File.Exists(icoPath))
+        foreach (var fileName in new[] { "youdeck.ico", "ytlite.ico" })
         {
-            try
+            var icoPath = Path.Combine(AppContext.BaseDirectory, "assets", fileName);
+            if (File.Exists(icoPath))
             {
-                return new Icon(icoPath);
-            }
-            catch
-            {
-                // Fall through to executable resource / GDI+ fallback.
+                try
+                {
+                    return new Icon(icoPath);
+                }
+                catch
+                {
+                    // Try next icon asset or fallback.
+                }
             }
         }
 

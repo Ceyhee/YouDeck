@@ -127,6 +127,9 @@ public sealed class AppSettings
     public VideoFilterSettings VideoFilters { get; set; } = new();
     public ContentFilterSettings ContentFilters { get; set; } = new();
     public SponsorBlockSettings SponsorBlock { get; set; } = new();
+    public AppearanceSettings Appearance { get; set; } = new();
+    public AudioEqSettings AudioEq { get; set; } = new();
+    public MusicSettings Music { get; set; } = new();
     public bool MinimizeToTray { get; set; } = true;
     public bool CloseToTray { get; set; } = false;
     public WindowBounds? Window { get; set; }

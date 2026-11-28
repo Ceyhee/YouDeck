@@ -39,7 +39,7 @@ public sealed class ExtensionPageForm : Form
         };
         Controls.Add(_webView);
 
-        HandleCreated += (_, _) => NativeWindowHelper.ApplyWindows11Chrome(Handle);
+        HandleCreated += (_, _) => NativeWindowHelper.ApplyWindows11Chrome(Handle, !Theme.IsLightTheme, Theme.BorderHairline);
         Shown += async (_, _) => await InitializeAsync();
     }
 

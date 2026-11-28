@@ -9,6 +9,64 @@ namespace YTLite.Core.Scripts;
 /// </summary>
 public static class ScriptConfigBuilder
 {
+    public static object BuildAppearancePayload(AppearanceSettings? appearanceSettings)
+    {
+        var ap = appearanceSettings ?? new AppearanceSettings();
+        var pal = ThemePresets.ResolvePalette(ap);
+        return new
+        {
+            presetId = pal.Id,
+            isLight = pal.IsLight,
+            useCustomColors = ap.UseCustomColors,
+            syncPageColors = ap.SyncPageColors,
+            accentHex = pal.AccentHex,
+            chromeHex = pal.ChromeHex,
+            canvasHex = pal.CanvasHex,
+            surfaceHex = pal.SurfaceHex,
+            textHex = pal.TextHex,
+            pageFontFamily = ap.PageFontFamily ?? string.Empty,
+            pageFontScalePercent = Math.Clamp(ap.PageFontScalePercent, 85, 130),
+            homeGridColumns = ap.HomeGridColumns is >= 3 and <= 6 ? ap.HomeGridColumns : 0,
+            thumbnailRadiusPx = Math.Clamp(ap.ThumbnailRadiusPx, -1, 20),
+            playerRadiusPx = Math.Clamp(ap.PlayerRadiusPx, -1, 20),
+            compactWatchLayout = ap.CompactWatchLayout
+        };
+    }
+
+    public static object BuildAudioEqPayload(AudioEqSettings? eqSettings)
+    {
+        var eq = eqSettings ?? new AudioEqSettings();
+        var bands = new int[10];
+        if (eq.BandsDb is { Length: > 0 } raw)
+        {
+            for (var i = 0; i < Math.Min(10, raw.Length); i++)
+            {
+                bands[i] = Math.Clamp(raw[i], -12, 12);
+            }
+        }
+
+        return new
+        {
+            enabled = eq.Enabled,
+            compressorEnabled = eq.CompressorEnabled,
+            bandsDb = bands
+        };
+    }
+
+    public static object BuildMusicPayload(MusicSettings? musicSettings)
+    {
+        var ms = musicSettings ?? new MusicSettings();
+        return new
+        {
+            autoConfirmStillListening = ms.AutoConfirmStillListening,
+            audioOnlyMode = ms.AudioOnlyMode,
+            ambientCoverGlow = ms.AmbientCoverGlow,
+            skipDislikedTracks = ms.SkipDislikedTracks,
+            enhancedLyricsStyle = ms.EnhancedLyricsStyle,
+            syncedLyricsEnabled = ms.SyncedLyricsEnabled
+        };
+    }
+
     public static string BuildConfigJson(AppSettings settings)
     {
         var vf = settings.VideoFilters ?? new VideoFilterSettings();
@@ -58,7 +116,10 @@ public static class ScriptConfigBuilder
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToArray(),
                 customCss = cf.CustomCss ?? string.Empty
-            }
+            },
+            appearance = BuildAppearancePayload(settings.Appearance),
+            audioEq = BuildAudioEqPayload(settings.AudioEq),
+            music = BuildMusicPayload(settings.Music)
         };
 
         return JsonSerializer.Serialize(payload);

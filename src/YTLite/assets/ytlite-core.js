@@ -36,6 +36,238 @@
     return YOUTUBE_APP_HOSTS.has(hostname.trim().toLowerCase());
   }
 
+  function isYouTubeMusicHostname(hostname) {
+    if (typeof hostname !== "string" || hostname.trim() === "") {
+      return false;
+    }
+    return hostname.trim().toLowerCase() === "music.youtube.com";
+  }
+
+  function needsAudioProcessing(volumeBoostPercent, audioEq) {
+    if (Number(volumeBoostPercent) > 100) {
+      return true;
+    }
+    if (!audioEq || typeof audioEq !== "object") {
+      return false;
+    }
+    if (audioEq.compressorEnabled) {
+      return true;
+    }
+    if (audioEq.enabled && Array.isArray(audioEq.bandsDb)) {
+      for (let i = 0; i < audioEq.bandsDb.length; i++) {
+        if (Math.abs(Number(audioEq.bandsDb[i]) || 0) > 0.05) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function sanitizeCssHex(value) {
+    if (typeof value !== "string") {
+      return null;
+    }
+    const trimmed = value.trim();
+    return /^#[0-9a-fA-F]{6}$/.test(trimmed) ? trimmed.toUpperCase() : null;
+  }
+
+  function sanitizeCssFontFamily(value) {
+    if (typeof value !== "string") {
+      return "";
+    }
+    const beforeDelim = value.split(/[;{}<>]/)[0];
+    const cleaned = beforeDelim.replace(/[^a-zA-Z0-9 _,-]/g, "").trim().slice(0, 64);
+    return cleaned;
+  }
+
+  function buildAppearanceCss(appearance, isMusicHost) {
+    if (!appearance || typeof appearance !== "object") {
+      return "";
+    }
+
+    const parts = [];
+    const presetId = typeof appearance.presetId === "string" ? appearance.presetId : "obsidian";
+    const useCustom = Boolean(appearance.useCustomColors);
+    const syncColors = appearance.syncPageColors !== false;
+    const accent = sanitizeCssHex(appearance.accentHex);
+    const chrome = sanitizeCssHex(appearance.chromeHex);
+    const canvas = sanitizeCssHex(appearance.canvasHex);
+    const surface = sanitizeCssHex(appearance.surfaceHex);
+    const text = sanitizeCssHex(appearance.textHex);
+
+    const hasCustomTheme = useCustom || presetId !== "obsidian";
+    if (accent && (hasCustomTheme || accent !== "#E62E2D")) {
+      parts.push(`
+        .ytp-play-progress,
+        .ytp-swatch-background-color,
+        .ytp-scrubber-pull-indicator,
+        #progress.yt-page-navigation-progress,
+        #progressBar #primaryProgress.tp-yt-paper-progress,
+        tp-yt-paper-slider #sliderBar #primaryProgress {
+          background-color: ${accent} !important;
+        }
+        ytd-thumbnail-overlay-resume-playback-renderer #progress {
+          background-color: ${accent} !important;
+        }
+      `);
+    }
+
+    if (syncColors && hasCustomTheme && chrome && canvas && text) {
+      const surf = surface || chrome;
+      parts.push(`
+        html,
+        html[dark],
+        body,
+        ytd-app,
+        ytmusic-app,
+        ytd-browse,
+        ytd-watch-flexy,
+        ytmusic-browse-response,
+        ytmusic-player-page {
+          --yt-spec-base-background: ${canvas} !important;
+          --yt-spec-raised-background: ${chrome} !important;
+          --yt-spec-menu-background: ${surf} !important;
+          --yt-spec-text-primary: ${text} !important;
+          background-color: ${canvas} !important;
+          color: ${text} !important;
+        }
+        #masthead-container.ytd-app,
+        ytd-masthead,
+        #guide-content.ytd-app,
+        ytd-mini-guide-renderer,
+        ytmusic-nav-bar,
+        ytmusic-guide-renderer,
+        ytmusic-player-bar {
+          background-color: ${chrome} !important;
+          color: ${text} !important;
+        }
+      `);
+      if (isMusicHost) {
+        parts.push(`
+          ytmusic-app-layout > #content,
+          ytmusic-player-bar #progress-bar {
+            --paper-slider-active-color: ${accent || "#E62E2D"} !important;
+          }
+        `);
+      }
+    }
+
+    const fontName = sanitizeCssFontFamily(appearance.pageFontFamily);
+    const rawScale = Number(appearance.pageFontScalePercent);
+    const scalePct = Number.isFinite(rawScale) ? Math.min(130, Math.max(85, Math.round(rawScale))) : 100;
+    if (fontName || scalePct !== 100) {
+      const rules = [];
+      if (fontName) {
+        rules.push(`font-family: "${fontName}", "Roboto", "Segoe UI", sans-serif !important;`);
+      }
+      if (scalePct !== 100) {
+        rules.push(`font-size: ${scalePct}% !important;`);
+      }
+      parts.push(`html, body, ytd-app, ytmusic-app { ${rules.join(" ")} }`);
+    }
+
+    const cols = Number(appearance.homeGridColumns);
+    if (Number.isFinite(cols) && cols >= 3 && cols <= 6) {
+      parts.push(`
+        ytd-rich-grid-renderer {
+          --ytd-rich-grid-items-per-row: ${Math.round(cols)} !important;
+        }
+      `);
+    }
+
+    const thumbR = Number(appearance.thumbnailRadiusPx);
+    if (Number.isFinite(thumbR) && thumbR >= 0 && thumbR <= 20) {
+      const r = Math.round(thumbR);
+      parts.push(`
+        ytd-thumbnail a.ytd-thumbnail,
+        ytd-thumbnail #thumbnail,
+        yt-thumbnail-view-model,
+        ytmusic-responsive-list-item-renderer img,
+        ytmusic-two-row-item-renderer #img {
+          border-radius: ${r}px !important;
+          overflow: hidden !important;
+        }
+      `);
+    }
+
+    const playerR = Number(appearance.playerRadiusPx);
+    if (Number.isFinite(playerR) && playerR >= 0 && playerR <= 20) {
+      const r = Math.round(playerR);
+      parts.push(`
+        #movie_player,
+        ytd-player,
+        #ytd-player {
+          border-radius: ${r}px !important;
+          overflow: hidden !important;
+        }
+      `);
+    }
+
+    if (appearance.compactWatchLayout) {
+      parts.push(`
+        ytd-watch-flexy #columns {
+          max-width: 100% !important;
+          padding-left: 8px !important;
+          padding-right: 8px !important;
+        }
+        ytd-watch-metadata {
+          margin-top: 6px !important;
+        }
+      `);
+    }
+
+    return parts.join("\n");
+  }
+
+  function parseLrcLines(lrcText) {
+    if (typeof lrcText !== "string" || lrcText.trim() === "") {
+      return [];
+    }
+
+    const result = [];
+    const rawLines = lrcText.split(/\r?\n/);
+    const timeTagRe = /\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+
+    for (let i = 0; i < rawLines.length; i++) {
+      const line = rawLines[i].trim();
+      if (!line) continue;
+      timeTagRe.lastIndex = 0;
+      const matches = [];
+      let m;
+      while ((m = timeTagRe.exec(line)) !== null) {
+        const min = Number(m[1]);
+        const sec = Number(m[2]);
+        const fracRaw = m[3] || "0";
+        const frac = Number(fracRaw) / Math.pow(10, fracRaw.length);
+        matches.push(min * 60 + sec + frac);
+      }
+      if (matches.length === 0) continue;
+      const text = line.replace(timeTagRe, "").trim();
+      if (!text) continue;
+      for (let j = 0; j < matches.length; j++) {
+        result.push({ timeSec: matches[j], text });
+      }
+    }
+
+    result.sort((a, b) => a.timeSec - b.timeSec);
+    return result;
+  }
+
+  function findActiveLrcLineIndex(lines, currentTimeSec) {
+    if (!Array.isArray(lines) || lines.length === 0 || !Number.isFinite(currentTimeSec)) {
+      return -1;
+    }
+    let active = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (currentTimeSec + 0.15 >= lines[i].timeSec) {
+        active = i;
+      } else {
+        break;
+      }
+    }
+    return active;
+  }
+
   function shouldAllowMediaType(mimeType, codecModeOrForceH264) {
     if (codecModeOrForceH264 === false || codecModeOrForceH264 === "best") {
       return true;
@@ -397,11 +629,33 @@
     if (ctrlKey && shiftKey && !altKey && (code === "KeyT" || key === "T" || key === "t")) {
       return "CtrlShiftT";
     }
+    if (ctrlKey && !shiftKey && !altKey && (code === "Digit1" || key === "1")) {
+      return "SwitchYouTube";
+    }
+    if (ctrlKey && !shiftKey && !altKey && (code === "Digit2" || key === "2")) {
+      return "SwitchMusic";
+    }
+    if (!ctrlKey && shiftKey && altKey && (code === "KeyP" || key === "P" || key === "p")) {
+      return "MusicPlayPause";
+    }
+    if (!ctrlKey && shiftKey && altKey && (code === "ArrowRight" || key === "ArrowRight")) {
+      return "MusicNext";
+    }
+    if (!ctrlKey && shiftKey && altKey && (code === "ArrowLeft" || key === "ArrowLeft")) {
+      return "MusicPrev";
+    }
     return null;
   }
 
   const api = {
     isYouTubeAppHostname,
+    isYouTubeMusicHostname,
+    needsAudioProcessing,
+    sanitizeCssHex,
+    sanitizeCssFontFamily,
+    buildAppearanceCss,
+    parseLrcLines,
+    findActiveLrcLineIndex,
     shouldAllowMediaType,
     buildSharpenKernelMatrix,
     buildVideoFilterCss,

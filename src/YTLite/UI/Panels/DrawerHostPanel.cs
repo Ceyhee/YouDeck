@@ -19,6 +19,7 @@ public sealed class DrawerHostPanel : Panel
         Dock = DockStyle.Right;
         Width = LogicalToDeviceUnits(368);
         BackColor = Theme.DrawerBg;
+        Tag = ThemeBinder.RoleDrawer;
         Visible = false;
         Padding = new Padding(1, 0, 0, 0);
 
@@ -27,6 +28,7 @@ public sealed class DrawerHostPanel : Panel
             Dock = DockStyle.Top,
             Height = LogicalToDeviceUnits(42),
             BackColor = Theme.DrawerBg,
+            Tag = ThemeBinder.RoleDrawer,
             Padding = PanelLayoutHelper.ScalePadding(this, 16, 6, 10, 6)
         };
         _header.Paint += (_, e) =>
@@ -35,13 +37,13 @@ public sealed class DrawerHostPanel : Panel
             e.Graphics.DrawLine(pen, 0, _header.Height - 1, _header.Width, _header.Height - 1);
         };
 
-        _titleLabel = new Label
+        _titleLabel = ThemeBinder.BindFont(new Label
         {
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
             ForeColor = Theme.TextPrimary,
-            Font = Theme.UiFont(9.5f, FontStyle.Bold)
-        };
+            Tag = ThemeBinder.RoleTextPrimary
+        }, 9.5f, FontStyle.Bold);
 
         _closeButton = new VectorIconButton
         {
@@ -61,6 +63,7 @@ public sealed class DrawerHostPanel : Panel
             Dock = DockStyle.Fill,
             AutoScroll = true,
             BackColor = Theme.DrawerBg,
+            Tag = ThemeBinder.RoleDrawer,
             Padding = PanelLayoutHelper.ScalePadding(this, 16, 10, 12, 16)
         };
 
@@ -72,11 +75,20 @@ public sealed class DrawerHostPanel : Panel
 
     public string? ActivePanelId => Visible ? _activePanelId : null;
 
+    public void ConfigureLayout(DockStyle dockSide, int logicalWidth)
+    {
+        Dock = dockSide == DockStyle.Left ? DockStyle.Left : DockStyle.Right;
+        Padding = Dock == DockStyle.Left ? new Padding(0, 0, 1, 0) : new Padding(1, 0, 0, 0);
+        Width = LogicalToDeviceUnits(Math.Clamp(logicalWidth, 340, 440));
+        Invalidate(true);
+    }
+
     public void RegisterPanels(params Control[] panels)
     {
         _bodyContainer.SuspendLayout();
         foreach (var panel in panels)
         {
+            panel.Tag ??= ThemeBinder.RoleDrawer;
             if (!_bodyContainer.Controls.Contains(panel))
             {
                 panel.Dock = DockStyle.Top;
@@ -130,6 +142,7 @@ public sealed class DrawerHostPanel : Panel
     {
         base.OnPaint(e);
         using var pen = new Pen(Theme.BorderHairline, 1f);
-        e.Graphics.DrawLine(pen, 0, 0, 0, Height);
+        var x = Dock == DockStyle.Left ? Math.Max(0, Width - 1) : 0;
+        e.Graphics.DrawLine(pen, x, 0, x, Height);
     }
 }

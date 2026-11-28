@@ -91,8 +91,8 @@ public sealed class ToggleSwitch : Control
         var trackColor = _checked
             ? OnColor
             : _hovered
-                ? Color.FromArgb(56, 56, 60)
-                : Color.FromArgb(44, 44, 48);
+                ? Theme.TrackHoverBg
+                : Theme.TrackBg;
 
         using (var trackPath = Theme.CreateRoundedPath(trackRect, trackH / 2f))
         using (var trackBrush = new SolidBrush(trackColor))
@@ -105,7 +105,11 @@ public sealed class ToggleSwitch : Control
         var knobX = _checked ? trackRect.Right - knobPad - knobSize : trackRect.Left + knobPad;
         var knobY = trackRect.Top + knobPad;
 
-        using var knobBrush = new SolidBrush(_checked ? Color.White : Color.FromArgb(215, 215, 220));
+        using var knobBrush = new SolidBrush(_checked
+            ? Color.White
+            : Theme.IsLightTheme
+                ? Color.White
+                : Color.FromArgb(215, 215, 220));
         g.FillEllipse(knobBrush, knobX, knobY, knobSize, knobSize);
     }
 }

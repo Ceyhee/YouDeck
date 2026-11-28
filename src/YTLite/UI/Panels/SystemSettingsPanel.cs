@@ -25,7 +25,7 @@ public sealed class SystemSettingsPanel : FlowLayoutPanel
         Controls.Add(PanelLayoutHelper.CreateSectionHeader(this, "Performa & Tampilan", 2));
 
         AddToggle("Matikan Efek Berat", "Ambient mode, preview hover, & animasi UI", settings.DisableVisualBloat, v => settings.DisableVisualBloat = v);
-        AddToggle("Sembunyikan Sidebar Mini YouTube", "Rapikan sisi kiri agar fokus ke rail YTLite", settings.HideYouTubeMiniGuide, v => settings.HideYouTubeMiniGuide = v);
+        AddToggle("Sembunyikan Sidebar Mini YouTube", "Rapikan sisi kiri agar fokus ke rail YouDeck", settings.HideYouTubeMiniGuide, v => settings.HideYouTubeMiniGuide = v);
         AddToggle("Minimize ke System Tray", "Audio tetap jalan saat jendela di-minimize", settings.MinimizeToTray, v => settings.MinimizeToTray = v);
         AddToggle("Tombol X ke System Tray", "Klik X menyembunyikan jendela alih-alih keluar", settings.CloseToTray, v => settings.CloseToTray = v);
 
@@ -52,10 +52,12 @@ public sealed class SystemSettingsPanel : FlowLayoutPanel
         Controls.Add(PanelLayoutHelper.CreateDivider(this));
         Controls.Add(PanelLayoutHelper.CreateSectionHeader(this, "Pintasan Keyboard Cepat", 2));
 
-        var shortcutBox = new Label
+        var shortcutBox = ThemeBinder.BindFont(new Label
         {
             Text =
                 "Ctrl + K          Command Palette & Cari URL\n" +
+                "Ctrl + 1 / Ctrl+2 Pindah Mode YouTube ↔ YT Music\n" +
+                "Alt+Shift+P / ◄ ► Play/Pause, Prev, Next Musik\n" +
                 "F11               Fullscreen Layar Penuh\n" +
                 "Esc               Keluar Fullscreen / Zen / Panel\n" +
                 "Arahkan Mouse     Ke tepi atas saat Fullscreen/Zen\n" +
@@ -65,13 +67,13 @@ public sealed class SystemSettingsPanel : FlowLayoutPanel
                 "Alt + Panah       Kembali / Maju Halaman\n" +
                 "F5                Muat Ulang Halaman",
             AutoSize = false,
-            Size = LogicalToDeviceUnits(new Size(306, 146)),
+            Size = LogicalToDeviceUnits(new Size(306, 178)),
             BackColor = Theme.SurfaceBg,
             ForeColor = Theme.TextSecondary,
-            Font = Theme.MonoFont(7.75f),
+            Tag = ThemeBinder.RoleSurface,
             Padding = PanelLayoutHelper.ScalePadding(this, 10, 8, 10, 8),
             Margin = PanelLayoutHelper.ScalePadding(this, 0, 2, 0, 4)
-        };
+        }, 7.75f, FontStyle.Regular, isMono: true);
         Controls.Add(shortcutBox);
 
         void AddToggle(string title, string subtitle, bool initial, Action<bool> setter)

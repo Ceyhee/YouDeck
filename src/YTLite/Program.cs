@@ -5,13 +5,13 @@ namespace YTLite;
 
 internal static class Program
 {
-    private const string MutexName = @"Local\YTLite_SingleInstance_Mutex";
-    private const string ActivateEventName = @"Local\YTLite_Activate_Event";
+    private const string MutexName = @"Local\YouDeck_SingleInstance_Mutex";
+    private const string ActivateEventName = @"Local\YouDeck_Activate_Event";
 
     [STAThread]
     private static int Main(string[] args)
     {
-        NativeWindowHelper.SetProcessAppUserModelId("YTLite.Desktop.App");
+        NativeWindowHelper.SetProcessAppUserModelId("YouDeck.Desktop.App");
         ApplicationConfiguration.Initialize();
 
         if (HasFlag(args, "--self-check"))

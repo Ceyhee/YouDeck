@@ -55,9 +55,13 @@ public sealed class SettingsStoreTests : IDisposable
         };
 
         Assert.False(settings.EffectiveForceH264);
-        Assert.False(settings.EffectiveDisableVisualBloat);
+        Assert.True(settings.EffectiveDisableVisualBloat);
         Assert.Equal("h264", settings.EffectiveCodecModeString);
 
+        settings.DisableVisualBloat = false;
+        Assert.False(settings.EffectiveDisableVisualBloat);
+
+        settings.DisableVisualBloat = true;
         settings.AntiLagEnabled = true;
         Assert.True(settings.EffectiveForceH264);
         Assert.True(settings.EffectiveDisableVisualBloat);

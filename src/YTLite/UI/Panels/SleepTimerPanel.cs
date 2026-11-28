@@ -73,6 +73,11 @@ public sealed class SleepTimerPanel : FlowLayoutPanel
         _actionSelector.SelectionChanged += (_, key) =>
         {
             _selectedAction = key == "close" ? SleepTimerAction.CloseApp : SleepTimerAction.PauseVideo;
+            if (_controller.IsActive)
+            {
+                _controller.SetAction(_selectedAction);
+                _onTimerStateChanged();
+            }
         };
         Controls.Add(_actionSelector);
 

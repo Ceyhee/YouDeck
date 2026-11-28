@@ -182,7 +182,12 @@ public sealed class ContentAdblockPanel : FlowLayoutPanel
     private void RebuildTermsList()
     {
         _termsList.SuspendLayout();
-        _termsList.Controls.Clear();
+        while (_termsList.Controls.Count > 0)
+        {
+            var old = _termsList.Controls[0];
+            _termsList.Controls.RemoveAt(0);
+            old.Dispose();
+        }
 
         foreach (var term in _settings.ContentFilters.BlockedTerms.ToList())
         {

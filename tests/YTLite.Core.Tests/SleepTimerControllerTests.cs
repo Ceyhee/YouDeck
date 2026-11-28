@@ -53,4 +53,17 @@ public sealed class SleepTimerControllerTests
         Assert.Null(controller.TryTriggerOnTick(t0.AddMinutes(20)));
         Assert.Null(controller.TryTriggerOnVideoEnded());
     }
+
+    [Fact]
+    public void SetAction_WhileTimerActive_UpdatesActionBeforeTrigger()
+    {
+        var t0 = DateTimeOffset.UtcNow;
+        var controller = new SleepTimerController();
+
+        controller.StartCountdown(TimeSpan.FromMinutes(10), SleepTimerAction.PauseVideo, t0);
+        controller.SetAction(SleepTimerAction.CloseApp);
+
+        var action = controller.TryTriggerOnTick(t0.AddMinutes(10));
+        Assert.Equal(SleepTimerAction.CloseApp, action);
+    }
 }

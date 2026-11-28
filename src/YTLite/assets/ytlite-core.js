@@ -383,6 +383,10 @@
     return Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end > start + 0.25;
   }
 
+  function shouldTriggerVideoEnded(hasMainVideo, isTargetMainVideo, activeVideoId, isAdShowing) {
+    return Boolean(activeVideoId) && Boolean(hasMainVideo) && Boolean(isTargetMainVideo) && !isAdShowing;
+  }
+
   const api = {
     isYouTubeAppHostname,
     shouldAllowMediaType,
@@ -394,7 +398,8 @@
     extractVideoIdFromUrl,
     pickPreferredQuality,
     clampPlaybackSpeed,
-    isValidAbLoop
+    isValidAbLoop,
+    shouldTriggerVideoEnded
   };
 
   globalScope.__YTLITE_CORE__ = api;

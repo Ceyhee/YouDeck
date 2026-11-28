@@ -44,6 +44,11 @@ public sealed class SleepTimerController
         _targetTime = null;
     }
 
+    public void SetAction(SleepTimerAction action)
+    {
+        Action = action;
+    }
+
     public void Cancel()
     {
         Mode = SleepTimerMode.None;

@@ -106,6 +106,36 @@ public sealed class WebView2HostService
         }
     }
 
+    public async Task ApplyLiveVideoFiltersOnlyAsync(VideoFilterSettings filters)
+    {
+        var core = _webView.IsDisposed ? null : _webView.CoreWebView2;
+        if (core is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var json = JsonSerializer.Serialize(new
+            {
+                enabled = filters.Enabled,
+                sharpen = filters.Sharpen,
+                brightness = filters.Brightness,
+                contrast = filters.Contrast,
+                saturation = filters.Saturation,
+                gamma = filters.Gamma,
+                warmth = filters.Warmth,
+                hue = filters.Hue,
+                grayscale = filters.Grayscale
+            });
+            await core.ExecuteScriptAsync($"window.__YTLITE_APPLY_VIDEO_FILTERS__?.({json});");
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("ApplyLiveVideoFiltersOnlyAsync failed", ex);
+        }
+    }
+
     public async Task ApplyLiveConfigOnlyAsync(AppSettings settings)
     {
         var core = _webView.IsDisposed ? null : _webView.CoreWebView2;

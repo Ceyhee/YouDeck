@@ -100,6 +100,8 @@ public sealed class MainForm : Form
     private bool _checkingIdleSuspend;
     private bool _measuringRam;
     private bool _paletteOpen;
+    private bool _lastNonMinimizedMaximized;
+    private string? _lastNavigatedVideoId;
     private VideoCodecMode _lastCodecMode;
 
     public MainForm(EventWaitHandle? activateEvent = null)
@@ -332,7 +334,7 @@ public sealed class MainForm : Form
 
         _videoFilterPanel = new VideoFilterPanel(
             _settings.VideoFilters,
-            onLiveApply: () => _ = RunSafeAsync(() => _hostService.ApplyLiveConfigOnlyAsync(_settings), "LiveFilterApply"),
+            onLiveApply: () => _ = RunSafeAsync(() => _hostService.ApplyLiveVideoFiltersOnlyAsync(_settings.VideoFilters), "LiveFilterApply"),
             onCommitSave: ScheduleDebouncedSettingsCommit,
             onPreviewBypass: bypass => _ = RunSafeAsync(() => _hostService.ExecuteCommandAsync("setFilterPreviewBypass", bypass), "PreviewBypass"));
 
@@ -344,6 +346,7 @@ public sealed class MainForm : Form
             _settings,
             onCodecChanged: prev => _ = RunSafeAsync(() => ApplyFullSettingsAsync(reloadIfCodecChanged: true, prevCodecOverride: prev), "CodecChanged"),
             onSettingsChanged: () => _ = RunSafeAsync(() => ApplyFullSettingsAsync(reloadIfCodecChanged: false), "PlayerSettingsChanged"),
+            onSettingsDebounced: ScheduleDebouncedSettingsCommit,
             onLiveBoostChanged: pct => _ = RunSafeAsync(() => _hostService.ExecuteCommandAsync("setVolumeBoost", pct), "LiveBoost"),
             onLiveSpeedChanged: spd => _ = RunSafeAsync(() => _hostService.ExecuteCommandAsync("setSpeed", spd), "LiveSpeed"),
             getCurrentTimeSecondsAsync: async () => (await _hostService.GetCurrentVideoInfoAsync())?.CurrentTime ?? 0,
@@ -378,6 +381,14 @@ public sealed class MainForm : Form
             onOpenExtensionsFolder: () => OpenFolder(Path.Combine(AppContext.BaseDirectory, "extensions", "custom")),
             onLogout: () => _ = RunSafeAsync(ConfirmAndLogoutAsync, "Logout"));
 
+        _drawerHost.RegisterPanels(
+            _videoFilterPanel,
+            _contentAdblockPanel,
+            _playerToolsPanel,
+            _bookmarksPanel,
+            _sleepTimerPanel,
+            _systemSettingsPanel);
+
         // Dock order back-to-front: _titleBar -> _leftRail -> _drawerHost -> _webView
         Controls.Add(_webView);
         Controls.Add(_drawerHost);
@@ -386,17 +397,22 @@ public sealed class MainForm : Form
 
         _hostService.PlaybackStateChanged += (_, playing) =>
         {
-            if (!IsDisposed)
+            if (!IsDisposed && IsHandleCreated)
             {
-                BeginInvoke(() => _idleTracker.SetPlaying(playing, DateTimeOffset.UtcNow));
+                BeginInvoke(() =>
+                {
+                    if (IsDisposed) return;
+                    _idleTracker.SetPlaying(playing, DateTimeOffset.UtcNow);
+                });
             }
         };
         _hostService.BlockedAdsDeltaReceived += (_, delta) =>
         {
-            if (!IsDisposed)
+            if (!IsDisposed && IsHandleCreated)
             {
                 BeginInvoke(() =>
                 {
+                    if (IsDisposed) return;
                     _blockedAdsCount += delta;
                     UpdateStatusIndicators();
                     _contentAdblockPanel.UpdateBlockedCount(_blockedAdsCount);
@@ -405,10 +421,11 @@ public sealed class MainForm : Form
         };
         _hostService.VideoEndedReceived += (_, _) =>
         {
-            if (!IsDisposed)
+            if (!IsDisposed && IsHandleCreated)
             {
                 BeginInvoke(() =>
                 {
+                    if (IsDisposed) return;
                     var action = _sleepTimer.TryTriggerOnVideoEnded();
                     if (action is SleepTimerAction act)
                     {
@@ -438,8 +455,31 @@ public sealed class MainForm : Form
         };
 
         WireEvents();
+        UpdateBorderPadding();
+        UpdateWindowMaxButtonIcon();
         UpdateStatusIndicators();
         StartActivationListener();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (Padding != Padding.Empty && Width > 1 && Height > 1)
+        {
+            using var pen = new Pen(Theme.BorderHairline, 1f);
+            e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        }
+    }
+
+    private void UpdateBorderPadding()
+    {
+        var wantBorder = WindowState == FormWindowState.Normal && !_isFullscreen;
+        var target = wantBorder ? ScalePadding(4, 4, 4, 4) : Padding.Empty;
+        if (Padding != target)
+        {
+            Padding = target;
+            Invalidate();
+        }
     }
 
     protected override void WndProc(ref Message m)
@@ -487,6 +527,7 @@ public sealed class MainForm : Form
         if (clamped.IsMaximized)
         {
             WindowState = FormWindowState.Maximized;
+            _lastNonMinimizedMaximized = true;
         }
     }
 
@@ -690,10 +731,11 @@ public sealed class MainForm : Form
 
             core.HistoryChanged += (_, _) =>
             {
-                if (!IsDisposed)
+                if (!IsDisposed && IsHandleCreated)
                 {
                     BeginInvoke(() =>
                     {
+                        if (IsDisposed || _webView.IsDisposed) return;
                         _btnBack.Enabled = _webView.CanGoBack;
                         _btnForward.Enabled = _webView.CanGoForward;
                     });
@@ -702,14 +744,30 @@ public sealed class MainForm : Form
 
             core.DocumentTitleChanged += (_, _) =>
             {
-                if (!IsDisposed)
+                if (!IsDisposed && IsHandleCreated)
                 {
                     BeginInvoke(() =>
                     {
+                        if (IsDisposed) return;
                         var title = core.DocumentTitle;
                         Text = string.IsNullOrWhiteSpace(title) ? "YTLite" : $"{title} - YTLite";
                         _titleLabel.Text = string.IsNullOrWhiteSpace(title) ? string.Empty : title;
                     });
+                }
+            };
+
+            core.SourceChanged += (_, _) =>
+            {
+                if (IsDisposed)
+                {
+                    return;
+                }
+
+                var vid = TryExtractYouTubeVideoId(core.Source);
+                if (!string.Equals(_lastNavigatedVideoId, vid, StringComparison.Ordinal))
+                {
+                    _lastNavigatedVideoId = vid;
+                    _playerToolsPanel.ClearAbLoopDisplay();
                 }
             };
 
@@ -759,9 +817,13 @@ public sealed class MainForm : Form
                     _appIcon,
                     uri =>
                     {
-                        if (!IsDisposed)
+                        if (!IsDisposed && IsHandleCreated)
                         {
-                            BeginInvoke(() => _hostService.Core?.Navigate(uri));
+                            BeginInvoke(() =>
+                            {
+                                if (IsDisposed) return;
+                                _hostService.Core?.Navigate(uri);
+                            });
                         }
                     });
                 popup.Show(this);
@@ -790,7 +852,7 @@ public sealed class MainForm : Form
     private void OnContainsFullScreenElementChanged(object? sender, object e)
     {
         var core = _hostService.Core;
-        if (core is null || IsDisposed)
+        if (core is null || IsDisposed || !IsHandleCreated)
         {
             return;
         }
@@ -817,6 +879,7 @@ public sealed class MainForm : Form
                     WindowState = FormWindowState.Normal;
                 }
                 WindowState = FormWindowState.Maximized;
+                UpdateBorderPadding();
             }
             else if (!core.ContainsFullScreenElement && _isFullscreen)
             {
@@ -828,6 +891,7 @@ public sealed class MainForm : Form
                 }
                 _titleBar.Visible = !_isZenMode;
                 _leftRail.Visible = !_isZenMode && !_isMiniPlayer;
+                UpdateBorderPadding();
                 UpdateWindowMaxButtonIcon();
             }
         });
@@ -919,6 +983,7 @@ public sealed class MainForm : Form
             _btnWinMax.Visible = false;
             _btnMiniPlayer.IsActive = true;
             _titleBar.Height = LogicalToDeviceUnits(28);
+            _titleBar.Padding = ScalePadding(6, 1, 6, 1);
 
             if (WindowState == FormWindowState.Maximized)
             {
@@ -934,6 +999,7 @@ public sealed class MainForm : Form
                 area.Bottom - miniSize.Height - margin,
                 miniSize.Width,
                 miniSize.Height);
+            UpdateBorderPadding();
             TopMost = true;
 
             await _hostService.ExecuteCommandAsync("setMiniPlayerMode", true);
@@ -946,6 +1012,7 @@ public sealed class MainForm : Form
             TopMost = false;
             MinimumSize = LogicalToDeviceUnits(new Size(800, 500));
             _titleBar.Height = LogicalToDeviceUnits(38);
+            _titleBar.Padding = ScalePadding(6, 5, 6, 5);
             _btnBack.Visible = true;
             _btnForward.Visible = true;
             _btnReload.Visible = true;
@@ -963,6 +1030,7 @@ public sealed class MainForm : Form
             {
                 WindowState = FormWindowState.Maximized;
             }
+            UpdateBorderPadding();
             UpdateWindowMaxButtonIcon();
         }
     }
@@ -1024,7 +1092,7 @@ public sealed class MainForm : Form
 
         var dir = GetScreenshotsDirectory();
         Directory.CreateDirectory(dir);
-        var path = Path.Combine(dir, $"YTLite_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+        var path = Path.Combine(dir, $"YTLite_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png");
         await File.WriteAllBytesAsync(path, bytes);
 
         try
@@ -1277,6 +1345,11 @@ public sealed class MainForm : Form
 
     private void OnFormResize(object? sender, EventArgs e)
     {
+        if (WindowState != FormWindowState.Minimized)
+        {
+            _lastNonMinimizedMaximized = WindowState == FormWindowState.Maximized;
+        }
+        UpdateBorderPadding();
         UpdateWindowMaxButtonIcon();
         if (WindowState == FormWindowState.Minimized && _settings.MinimizeToTray && !_isFullscreen && !_isMiniPlayer)
         {
@@ -1286,9 +1359,7 @@ public sealed class MainForm : Form
 
     private void HideToTray()
     {
-        _wasMaximizedBeforeTray = RestoreBounds != Rectangle.Empty &&
-            Bounds.Width >= Screen.FromControl(this).WorkingArea.Width &&
-            Bounds.Height >= Screen.FromControl(this).WorkingArea.Height;
+        _wasMaximizedBeforeTray = _lastNonMinimizedMaximized;
         _ramTimer.Stop();
         ShowInTaskbar = false;
         Hide();
@@ -1309,6 +1380,7 @@ public sealed class MainForm : Form
         }
 
         _ramTimer.Start();
+        UpdateBorderPadding();
         UpdateWindowMaxButtonIcon();
         NativeWindowHelper.BringWindowToFront(Handle);
         FocusWebView();
@@ -1538,4 +1610,44 @@ public sealed class MainForm : Form
             LogicalToDeviceUnits(top),
             LogicalToDeviceUnits(right),
             LogicalToDeviceUnits(bottom));
+
+    private static string? TryExtractYouTubeVideoId(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            return null;
+        }
+
+        if (string.Equals(uri.Host, "youtu.be", StringComparison.OrdinalIgnoreCase))
+        {
+            var seg = uri.AbsolutePath.Trim('/').Split('/')[0];
+            return string.IsNullOrWhiteSpace(seg) ? null : seg;
+        }
+
+        var path = uri.AbsolutePath;
+        if (path.Equals("/watch", StringComparison.OrdinalIgnoreCase))
+        {
+            var query = uri.Query.TrimStart('?');
+            foreach (var part in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (part.StartsWith("v=", StringComparison.OrdinalIgnoreCase))
+                {
+                    var val = Uri.UnescapeDataString(part[2..]);
+                    return string.IsNullOrWhiteSpace(val) ? null : val;
+                }
+            }
+            return null;
+        }
+
+        var trimmed = path.Trim('/');
+        if (trimmed.StartsWith("shorts/", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("live/", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("embed/", StringComparison.OrdinalIgnoreCase))
+        {
+            var parts = trimmed.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            return parts.Length >= 2 ? parts[1] : null;
+        }
+
+        return null;
+    }
 }

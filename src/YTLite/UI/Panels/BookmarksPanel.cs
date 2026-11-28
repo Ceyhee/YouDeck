@@ -1,4 +1,5 @@
 using YTLite.Core.Bookmarks;
+using YTLite.Services;
 using YTLite.UI.Controls;
 
 namespace YTLite.UI.Panels;
@@ -45,10 +46,17 @@ public sealed class BookmarksPanel : FlowLayoutPanel
         btnSave.IsActive = true;
         btnSave.Click += async (_, _) =>
         {
-            if (await _onAddCurrentBookmark(_noteInput.Text.Trim()))
+            try
             {
-                _noteInput.Clear();
-                RefreshList();
+                if (await _onAddCurrentBookmark(_noteInput.Text.Trim()) && !IsDisposed)
+                {
+                    _noteInput.Clear();
+                    RefreshList();
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Bookmark save click failed", ex);
             }
         };
         Controls.Add(btnSave);
@@ -83,7 +91,12 @@ public sealed class BookmarksPanel : FlowLayoutPanel
     public void RefreshList()
     {
         _listPanel.SuspendLayout();
-        _listPanel.Controls.Clear();
+        while (_listPanel.Controls.Count > 0)
+        {
+            var old = _listPanel.Controls[0];
+            _listPanel.Controls.RemoveAt(0);
+            old.Dispose();
+        }
 
         _emptyLabel.Visible = _bookmarks.Count == 0;
 

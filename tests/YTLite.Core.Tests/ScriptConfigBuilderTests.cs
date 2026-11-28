@@ -14,7 +14,7 @@ public sealed class ScriptConfigBuilderTests
             AdblockEnabled = true,
             AntiLagEnabled = false,
             CodecMode = VideoCodecMode.BalancedVp9,
-            DisableVisualBloat = true,
+            DisableVisualBloat = false,
             PreferredQuality = "hd1080",
             VolumeBoostPercent = 160,
             DefaultPlaybackSpeed = 1.25,

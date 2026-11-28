@@ -4,6 +4,7 @@ namespace YTLite.UI.Panels;
 
 /// <summary>
 /// Right-docked obsidian drawer host keeping feature panels crisp and never occluded by WebView2.
+/// Keeps all registered panels in the live control tree (toggling Visible) for clean DPI scaling and disposal.
 /// </summary>
 public sealed class DrawerHostPanel : Panel
 {
@@ -16,7 +17,7 @@ public sealed class DrawerHostPanel : Panel
     public DrawerHostPanel()
     {
         Dock = DockStyle.Right;
-        Width = LogicalToDeviceUnits(348);
+        Width = LogicalToDeviceUnits(368);
         BackColor = Theme.DrawerBg;
         Visible = false;
         Padding = new Padding(1, 0, 0, 0);
@@ -71,6 +72,21 @@ public sealed class DrawerHostPanel : Panel
 
     public string? ActivePanelId => Visible ? _activePanelId : null;
 
+    public void RegisterPanels(params Control[] panels)
+    {
+        _bodyContainer.SuspendLayout();
+        foreach (var panel in panels)
+        {
+            if (!_bodyContainer.Controls.Contains(panel))
+            {
+                panel.Dock = DockStyle.Top;
+                panel.Visible = false;
+                _bodyContainer.Controls.Add(panel);
+            }
+        }
+        _bodyContainer.ResumeLayout(performLayout: false);
+    }
+
     public void ShowPanel(string panelId, string title, Control panelContent)
     {
         if (Visible && string.Equals(_activePanelId, panelId, StringComparison.Ordinal))
@@ -83,9 +99,17 @@ public sealed class DrawerHostPanel : Panel
         _titleLabel.Text = title;
 
         _bodyContainer.SuspendLayout();
-        _bodyContainer.Controls.Clear();
-        panelContent.Dock = DockStyle.Top;
-        _bodyContainer.Controls.Add(panelContent);
+        if (!_bodyContainer.Controls.Contains(panelContent))
+        {
+            panelContent.Dock = DockStyle.Top;
+            _bodyContainer.Controls.Add(panelContent);
+        }
+
+        foreach (Control child in _bodyContainer.Controls)
+        {
+            child.Visible = ReferenceEquals(child, panelContent);
+        }
+        _bodyContainer.AutoScrollPosition = Point.Empty;
         _bodyContainer.ResumeLayout(performLayout: true);
 
         Visible = true;

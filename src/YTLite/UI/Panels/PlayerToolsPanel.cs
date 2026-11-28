@@ -1,5 +1,6 @@
 using YTLite.Core.Bookmarks;
 using YTLite.Core.Settings;
+using YTLite.Services;
 using YTLite.UI.Controls;
 
 namespace YTLite.UI.Panels;
@@ -13,6 +14,7 @@ public sealed class PlayerToolsPanel : FlowLayoutPanel
     private readonly AppSettings _settings;
     private readonly Action<VideoCodecMode> _onCodecChanged;
     private readonly Action _onSettingsChanged;
+    private readonly Action _onSettingsDebounced;
     private readonly Action<int> _onLiveBoostChanged;
     private readonly Action<double> _onLiveSpeedChanged;
     private readonly Func<Task<int>> _getCurrentTimeSecondsAsync;
@@ -36,6 +38,7 @@ public sealed class PlayerToolsPanel : FlowLayoutPanel
         AppSettings settings,
         Action<VideoCodecMode> onCodecChanged,
         Action onSettingsChanged,
+        Action onSettingsDebounced,
         Action<int> onLiveBoostChanged,
         Action<double> onLiveSpeedChanged,
         Func<Task<int>> getCurrentTimeSecondsAsync,
@@ -47,6 +50,7 @@ public sealed class PlayerToolsPanel : FlowLayoutPanel
         _settings = settings;
         _onCodecChanged = onCodecChanged;
         _onSettingsChanged = onSettingsChanged;
+        _onSettingsDebounced = onSettingsDebounced;
         _onLiveBoostChanged = onLiveBoostChanged;
         _onLiveSpeedChanged = onLiveSpeedChanged;
         _getCurrentTimeSecondsAsync = getCurrentTimeSecondsAsync;
@@ -127,7 +131,7 @@ public sealed class PlayerToolsPanel : FlowLayoutPanel
             if (_suppressEvents) return;
             _settings.VolumeBoostPercent = _boostSlider.Value;
             _onLiveBoostChanged(_boostSlider.Value);
-            _onSettingsChanged();
+            _onSettingsDebounced();
         };
         Controls.Add(_boostSlider);
 
@@ -149,7 +153,7 @@ public sealed class PlayerToolsPanel : FlowLayoutPanel
             var speed = Math.Round(_speedSlider.Value / 100.0, 2);
             _settings.DefaultPlaybackSpeed = speed;
             _onLiveSpeedChanged(speed);
-            _onSettingsChanged();
+            _onSettingsDebounced();
         };
         Controls.Add(_speedSlider);
 
@@ -185,25 +189,47 @@ public sealed class PlayerToolsPanel : FlowLayoutPanel
         var btnSetA = PanelLayoutHelper.CreateButton(this, "Set A", VectorIcon.Plus, 94, 28);
         btnSetA.Click += async (_, _) =>
         {
-            var sec = await _getCurrentTimeSecondsAsync();
-            _loopA = sec;
-            if (_loopB is int b && b > sec)
+            try
             {
-                _onSetAbLoop(sec, b);
+                var sec = await _getCurrentTimeSecondsAsync();
+                if (IsDisposed)
+                {
+                    return;
+                }
+                _loopA = sec;
+                if (_loopB is int b && b > sec)
+                {
+                    _onSetAbLoop(sec, b);
+                }
+                UpdateAbStatus();
             }
-            UpdateAbStatus();
+            catch (Exception ex)
+            {
+                AppLogger.Error("Set A-B loop point A failed", ex);
+            }
         };
 
         var btnSetB = PanelLayoutHelper.CreateButton(this, "Set B", VectorIcon.Plus, 94, 28);
         btnSetB.Click += async (_, _) =>
         {
-            var sec = await _getCurrentTimeSecondsAsync();
-            _loopB = sec;
-            if (_loopA is int a && sec > a)
+            try
             {
-                _onSetAbLoop(a, sec);
+                var sec = await _getCurrentTimeSecondsAsync();
+                if (IsDisposed)
+                {
+                    return;
+                }
+                _loopB = sec;
+                if (_loopA is int a && sec > a)
+                {
+                    _onSetAbLoop(a, sec);
+                }
+                UpdateAbStatus();
             }
-            UpdateAbStatus();
+            catch (Exception ex)
+            {
+                AppLogger.Error("Set A-B loop point B failed", ex);
+            }
         };
 
         var btnClearAb = PanelLayoutHelper.CreateButton(this, "Hapus", VectorIcon.Reset, 102, 28);
@@ -280,6 +306,13 @@ public sealed class PlayerToolsPanel : FlowLayoutPanel
             VideoCodecMode.LiteH264 => "Hemat CPU ekstrem (H.264 saja, maks 1080p, lebih terkompresi).",
             _ => "Seimbang: 1080p/4K tajam pakai VP9 hardware, blokir AV1 berat. Reload saat diganti."
         };
+    }
+
+    public void ClearAbLoopDisplay()
+    {
+        _loopA = null;
+        _loopB = null;
+        UpdateAbStatus();
     }
 
     private void UpdateAbStatus()

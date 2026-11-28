@@ -265,3 +265,11 @@ test("pickPreferredQuality, clampPlaybackSpeed, and isValidAbLoop behave accurat
   assert.equal(core.isValidAbLoop(10, 10.1), false);
   assert.equal(core.isValidAbLoop(-1, 10), false);
 });
+
+test("shouldTriggerVideoEnded requires main watch video and ignores ad-showing or non-watch videos", () => {
+  assert.equal(core.shouldTriggerVideoEnded(true, true, "dQw4w9WgXcQ", false), true);
+  assert.equal(core.shouldTriggerVideoEnded(true, true, "dQw4w9WgXcQ", true), false);
+  assert.equal(core.shouldTriggerVideoEnded(true, true, null, false), false);
+  assert.equal(core.shouldTriggerVideoEnded(true, false, "dQw4w9WgXcQ", false), false);
+  assert.equal(core.shouldTriggerVideoEnded(false, false, "dQw4w9WgXcQ", false), false);
+});

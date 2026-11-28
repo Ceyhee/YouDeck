@@ -155,7 +155,7 @@ public sealed class AppSettings
     public bool EffectiveForceH264 => AntiLagEnabled && CodecMode == VideoCodecMode.LiteH264;
 
     [JsonIgnore]
-    public bool EffectiveDisableVisualBloat => AntiLagEnabled && DisableVisualBloat;
+    public bool EffectiveDisableVisualBloat => DisableVisualBloat;
 
     [JsonIgnore]
     public string EffectiveCodecModeString => CodecMode switch

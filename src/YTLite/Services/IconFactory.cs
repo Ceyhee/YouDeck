@@ -5,7 +5,8 @@ using System.Runtime.InteropServices;
 namespace YTLite.Services;
 
 /// <summary>
-/// Generates a lightweight in-memory application icon without requiring external .ico asset files.
+/// Provides the multi-resolution application icon from bundled .ico assets or associated EXE resource,
+/// falling back to a GDI+ vector badge if unavailable.
 /// </summary>
 public static class IconFactory
 {
@@ -15,6 +16,35 @@ public static class IconFactory
 
     public static Icon CreateAppIcon()
     {
+        var icoPath = Path.Combine(AppContext.BaseDirectory, "assets", "ytlite.ico");
+        if (File.Exists(icoPath))
+        {
+            try
+            {
+                return new Icon(icoPath);
+            }
+            catch
+            {
+                // Fall through to executable resource / GDI+ fallback.
+            }
+        }
+
+        if (!string.IsNullOrEmpty(Environment.ProcessPath) && File.Exists(Environment.ProcessPath))
+        {
+            try
+            {
+                var associated = Icon.ExtractAssociatedIcon(Environment.ProcessPath);
+                if (associated is not null)
+                {
+                    return associated;
+                }
+            }
+            catch
+            {
+                // Fall through to GDI+ fallback.
+            }
+        }
+
         using var bitmap = new Bitmap(32, 32, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bitmap))
         {

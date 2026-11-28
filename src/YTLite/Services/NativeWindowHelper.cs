@@ -137,6 +137,9 @@ public static class NativeWindowHelper
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
 
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+
     [ComImport]
     [Guid("602D4995-B13A-429B-A66E-1935E4F44317")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -376,6 +379,18 @@ public static class NativeWindowHelper
             }
         }
         return false;
+    }
+
+    public static void SetProcessAppUserModelId(string appId)
+    {
+        try
+        {
+            _ = SetCurrentProcessExplicitAppUserModelID(appId);
+        }
+        catch
+        {
+            // Best-effort on older shell environments.
+        }
     }
 
     private static long GetWindowStyle(IntPtr hwnd) =>

@@ -11,6 +11,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        NativeWindowHelper.SetProcessAppUserModelId("YTLite.Desktop.App");
         ApplicationConfiguration.Initialize();
 
         if (HasFlag(args, "--self-check"))

@@ -1,4 +1,5 @@
 using YTLite.Core.Settings;
+using YTLite.Services;
 
 namespace YTLite.UI;
 
@@ -33,7 +34,14 @@ public static class SettingsMenuBuilder
             item.Click += async (_, _) =>
             {
                 setter(item.Checked);
-                await onSettingsUpdatedWithReloadCheck();
+                try
+                {
+                    await onSettingsUpdatedWithReloadCheck();
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Error("Settings toggle update failed", ex);
+                }
             };
             menu.Items.Add(item);
             return item;
@@ -81,11 +89,31 @@ public static class SettingsMenuBuilder
         menu.Items.Add(new ToolStripSeparator());
 
         var resetCacheItem = new ToolStripMenuItem("Reset Cache (Tetap Login)");
-        resetCacheItem.Click += async (_, _) => await onResetCache();
+        resetCacheItem.Click += async (_, _) =>
+        {
+            try
+            {
+                await onResetCache();
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Reset Cache menu action failed", ex);
+            }
+        };
         menu.Items.Add(resetCacheItem);
 
         var logoutItem = new ToolStripMenuItem("Reset Sesi / Logout Total...");
-        logoutItem.Click += async (_, _) => await onResetSessionLogout();
+        logoutItem.Click += async (_, _) =>
+        {
+            try
+            {
+                await onResetSessionLogout();
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Logout menu action failed", ex);
+            }
+        };
         menu.Items.Add(logoutItem);
 
         var openExtItem = new ToolStripMenuItem("Buka Folder Ekstensi Kustom");

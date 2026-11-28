@@ -98,4 +98,27 @@ public sealed class IdleSuspendTrackerTests
         tracker.MarkResumed(t0.AddSeconds(61));
         Assert.False(tracker.IsSuspended);
     }
+
+    [Fact]
+    public void MarkSuspended_WhenNoLongerInTray_DoesNotStickIsSuspendedAndAllowsFutureSuspend()
+    {
+        var t0 = DateTimeOffset.UtcNow;
+        var tracker = new IdleSuspendTracker(Threshold);
+        tracker.SetPlaying(false, t0);
+        tracker.SetInTray(true, t0);
+
+        Assert.True(tracker.ShouldSuspend(t0.AddSeconds(31)));
+
+        // Simulate user restoring from tray while async TrySuspendAsync was in flight.
+        tracker.SetInTray(false, t0.AddSeconds(32));
+        var marked = tracker.MarkSuspended();
+
+        Assert.False(marked);
+        Assert.False(tracker.IsSuspended);
+
+        // Minimizing to tray again later must still allow auto-suspend after 30s.
+        var tSecondTray = t0.AddMinutes(1);
+        tracker.SetInTray(true, tSecondTray);
+        Assert.True(tracker.ShouldSuspend(tSecondTray.AddSeconds(30)));
+    }
 }

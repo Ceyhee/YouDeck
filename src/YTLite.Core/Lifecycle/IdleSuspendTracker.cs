@@ -45,10 +45,16 @@ public sealed class IdleSuspendTracker(TimeSpan threshold)
         return now - _idleSince.Value >= threshold;
     }
 
-    public void MarkSuspended()
+    public bool MarkSuspended()
     {
+        if (!IsInTray || IsPlaying)
+        {
+            return false;
+        }
+
         IsSuspended = true;
         _idleSince = null;
+        return true;
     }
 
     public void MarkResumed(DateTimeOffset now)

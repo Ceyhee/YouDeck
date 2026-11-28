@@ -67,24 +67,34 @@ public static class SettingsStore
             return new WindowBounds(saved.X, saved.Y, width, height, saved.IsMaximized);
         }
 
+        var titleBarStripHeight = Math.Min(40, height);
         foreach (var screen in screens)
         {
-            var intersectW = Math.Min(saved.X + width, screen.Left + screen.Width) - Math.Max(saved.X, screen.Left);
-            var intersectH = Math.Min(saved.Y + height, screen.Top + screen.Height) - Math.Max(saved.Y, screen.Top);
-
-            if (intersectW >= 100 && intersectH >= 60)
+            if (saved.Y < screen.Top - 8)
             {
-                return new WindowBounds(saved.X, saved.Y, width, height, saved.IsMaximized);
+                continue;
+            }
+
+            var intersectW = Math.Min(saved.X + width, screen.Left + screen.Width) - Math.Max(saved.X, screen.Left);
+            var intersectTitleH = Math.Min(saved.Y + titleBarStripHeight, screen.Top + screen.Height) - Math.Max(saved.Y, screen.Top);
+
+            if (intersectW >= 100 && intersectTitleH >= 24)
+            {
+                var clampedWidth = Math.Min(width, screen.Width);
+                var clampedHeight = Math.Min(height, screen.Height);
+                var clampedX = Math.Clamp(saved.X, screen.Left, screen.Left + screen.Width - clampedWidth);
+                var clampedY = Math.Clamp(saved.Y, screen.Top, screen.Top + screen.Height - clampedHeight);
+                return new WindowBounds(clampedX, clampedY, clampedWidth, clampedHeight, saved.IsMaximized);
             }
         }
 
         var primary = screens[0];
-        var clampedWidth = Math.Min(width, primary.Width);
-        var clampedHeight = Math.Min(height, primary.Height);
-        var centeredX = primary.Left + (primary.Width - clampedWidth) / 2;
-        var centeredY = primary.Top + (primary.Height - clampedHeight) / 2;
+        var fallbackWidth = Math.Min(width, primary.Width);
+        var fallbackHeight = Math.Min(height, primary.Height);
+        var centeredX = primary.Left + (primary.Width - fallbackWidth) / 2;
+        var centeredY = primary.Top + (primary.Height - fallbackHeight) / 2;
 
-        return new WindowBounds(centeredX, centeredY, clampedWidth, clampedHeight, saved.IsMaximized);
+        return new WindowBounds(centeredX, centeredY, fallbackWidth, fallbackHeight, saved.IsMaximized);
     }
 
     private static void BackupCorruptFile(string filePath)

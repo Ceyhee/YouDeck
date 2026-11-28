@@ -50,6 +50,7 @@ public sealed class MainForm : Form
     private DateTimeOffset _ramToastUntil = DateTimeOffset.MinValue;
     private bool _checkingIdleSuspend;
     private bool _measuringRam;
+    private bool _lastEffectiveForceH264 = true;
 
     public MainForm(EventWaitHandle? activateEvent = null)
     {
@@ -58,11 +59,13 @@ public sealed class MainForm : Form
         _settings = SettingsStore.Load(_settingsPath);
         _appIcon = IconFactory.CreateAppIcon();
 
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
         Text = "YTLite";
         Icon = _appIcon;
         BackColor = DarkColors.ToolbarBackground;
         ForeColor = DarkColors.TextPrimary;
-        MinimumSize = new Size(800, 500);
+        MinimumSize = LogicalToDeviceUnits(new Size(800, 500));
         ApplySavedWindowBounds();
 
         _toolTip = new ToolTip();
@@ -70,9 +73,9 @@ public sealed class MainForm : Form
         _toolbar = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 36,
+            Height = LogicalToDeviceUnits(38),
             BackColor = DarkColors.ToolbarBackground,
-            Padding = new Padding(8, 4, 8, 5)
+            Padding = ScalePadding(8, 5, 8, 6)
         };
         _toolbar.Paint += (_, e) =>
         {
@@ -93,12 +96,12 @@ public sealed class MainForm : Form
         var brandLabel = new Label
         {
             Text = "YTLite",
-            AutoSize = false,
-            Size = new Size(54, 26),
+            AutoSize = true,
+            MinimumSize = LogicalToDeviceUnits(new Size(50, 26)),
             TextAlign = ContentAlignment.MiddleLeft,
             Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
             ForeColor = Color.White,
-            Margin = new Padding(0, 0, 6, 0)
+            Margin = ScalePadding(0, 0, 6, 0)
         };
 
         _btnBack = CreateToolbarButton("←", 30, "Kembali (Alt+Left)");
@@ -121,23 +124,23 @@ public sealed class MainForm : Form
             Padding = new Padding(0)
         };
 
-        _btnAdblock = CreateToolbarButton("", 96, "Aktif/nonaktifkan pemblokir iklan YouTube");
-        _btnAntiLag = CreateToolbarButton("", 98, "Saklar utama Anti-Lag (H.264 & matikan efek berat)");
+        _btnAdblock = CreateToolbarButton("", 92, "Aktif/nonaktifkan pemblokir iklan YouTube");
+        _btnAntiLag = CreateToolbarButton("", 94, "Saklar utama Anti-Lag (H.264 & matikan efek berat)");
 
         _lblRam = new Label
         {
             Text = "RAM: -- MB",
-            AutoSize = false,
-            Size = new Size(92, 26),
+            AutoSize = true,
+            MinimumSize = LogicalToDeviceUnits(new Size(96, 26)),
             TextAlign = ContentAlignment.MiddleCenter,
             Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
             ForeColor = DarkColors.TextMuted,
-            Margin = new Padding(4, 0, 4, 0)
+            Margin = ScalePadding(6, 0, 6, 0)
         };
         _toolTip.SetToolTip(_lblRam, "Total pemakaian RAM YTLite + WebView2");
 
-        _btnTrimRam = CreateToolbarButton("Hemat RAM", 88, "Bersihkan cache & pangkas memori tanpa keluar akun");
-        _btnSettings = CreateToolbarButton("Pengaturan ▾", 104, "Pengaturan codec, Shorts, Focus Mode, & Tray");
+        _btnTrimRam = CreateToolbarButton("Hemat RAM", 84, "Bersihkan cache & pangkas memori tanpa keluar akun");
+        _btnSettings = CreateToolbarButton("Pengaturan ▾", 98, "Pengaturan codec, Shorts, Focus Mode, & Tray");
 
         rightFlow.Controls.AddRange([_btnAdblock, _btnAntiLag, _lblRam, _btnTrimRam, _btnSettings]);
 
@@ -168,14 +171,15 @@ public sealed class MainForm : Form
             onResetCache: TrimRamAsync,
             onResetSessionLogout: ConfirmAndLogoutAsync,
             onOpenCustomExtensionsFolder: OpenCustomExtensionsFolder);
+        _settingsMenu.Closed += (_, _) => FocusWebView();
 
         _trayIcon = BuildTrayIcon();
 
         _ramTimer = new System.Windows.Forms.Timer { Interval = 5000 };
-        _ramTimer.Tick += async (_, _) => await RefreshRamLabelAsync();
+        _ramTimer.Tick += async (_, _) => await RunSafeAsync(RefreshRamLabelAsync, "RefreshRamLabelAsync");
 
         _idleTimer = new System.Windows.Forms.Timer { Interval = 5000 };
-        _idleTimer.Tick += async (_, _) => await EvaluateIdleSuspendAsync();
+        _idleTimer.Tick += async (_, _) => await RunSafeAsync(EvaluateIdleSuspendAsync, "EvaluateIdleSuspendAsync");
 
         WireEvents();
         UpdateToggleButtons();
@@ -187,11 +191,12 @@ public sealed class MainForm : Form
         if (_settings.Window is null)
         {
             StartPosition = FormStartPosition.CenterScreen;
-            Size = new Size(1280, 780);
+            Size = LogicalToDeviceUnits(new Size(1280, 780));
             return;
         }
 
         var screens = Screen.AllScreens
+            .OrderByDescending(static s => s.Primary)
             .Select(static s => new RectBounds(s.WorkingArea.Left, s.WorkingArea.Top, s.WorkingArea.Width, s.WorkingArea.Height))
             .ToList();
 
@@ -204,19 +209,22 @@ public sealed class MainForm : Form
         }
     }
 
-    private Button CreateToolbarButton(string text, int width, string tooltip)
+    private Button CreateToolbarButton(string text, int minWidth, string tooltip)
     {
-        var btn = new Button
+        var btn = new NonSelectableButton
         {
             Text = text,
-            Size = new Size(width, 26),
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = LogicalToDeviceUnits(new Size(minWidth, 26)),
+            Padding = ScalePadding(6, 1, 6, 1),
             FlatStyle = FlatStyle.Flat,
             BackColor = DarkColors.ButtonBackground,
             ForeColor = DarkColors.TextPrimary,
             Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
             Cursor = Cursors.Hand,
             TabStop = false,
-            Margin = new Padding(2, 0, 2, 0)
+            Margin = ScalePadding(2, 0, 2, 0)
         };
         btn.FlatAppearance.BorderSize = 0;
         btn.FlatAppearance.MouseOverBackColor = DarkColors.ButtonHover;
@@ -238,7 +246,7 @@ public sealed class MainForm : Form
         openItem.Click += (_, _) => RestoreFromTrayAndFocus();
 
         var trimItem = new ToolStripMenuItem("Hemat RAM");
-        trimItem.Click += async (_, _) => await TrimRamAsync();
+        trimItem.Click += async (_, _) => await RunSafeAsync(TrimRamAsync, "TrayTrimRam");
 
         var exitItem = new ToolStripMenuItem("Keluar");
         exitItem.Click += (_, _) =>
@@ -263,33 +271,49 @@ public sealed class MainForm : Form
     private void WireEvents()
     {
         HandleCreated += (_, _) => NativeWindowHelper.ApplyDarkTitleBar(Handle);
-        Shown += async (_, _) => await InitializeBrowserAsync();
+        Shown += async (_, _) => await RunSafeAsync(InitializeBrowserAsync, "InitializeBrowserAsync");
         Resize += OnFormResize;
         FormClosing += OnMainFormClosing;
 
         _btnBack.Click += (_, _) =>
         {
-            if (_webView.CanGoBack)
+            if (_webView.CoreWebView2 is not null && _webView.CanGoBack)
             {
                 _webView.GoBack();
             }
+            FocusWebView();
         };
         _btnForward.Click += (_, _) =>
         {
-            if (_webView.CanGoForward)
+            if (_webView.CoreWebView2 is not null && _webView.CanGoForward)
             {
                 _webView.GoForward();
             }
+            FocusWebView();
         };
-        _btnReload.Click += (_, _) => _webView.Reload();
-        _btnHome.Click += (_, _) => _webView.CoreWebView2?.Navigate(HomeUrl);
+        _btnReload.Click += (_, _) =>
+        {
+            if (_webView.CoreWebView2 is not null)
+            {
+                _webView.Reload();
+            }
+            FocusWebView();
+        };
+        _btnHome.Click += (_, _) =>
+        {
+            _webView.CoreWebView2?.Navigate(HomeUrl);
+            FocusWebView();
+        };
 
         _btnAdblock.Click += async (_, _) =>
         {
             _settings.AdblockEnabled = !_settings.AdblockEnabled;
             UpdateToggleButtons();
             SaveSettingsSafe();
-            await _hostService.ApplySettingsAsync(_settings, reloadIfCodecChanged: false, _settings.EffectiveForceH264);
+            await RunSafeAsync(
+                () => _hostService.ApplySettingsAsync(_settings, reloadIfCodecChanged: false, _settings.EffectiveForceH264),
+                "ToggleAdblock");
+            FocusWebView();
         };
 
         _btnAntiLag.Click += async (_, _) =>
@@ -298,10 +322,18 @@ public sealed class MainForm : Form
             _settings.AntiLagEnabled = !_settings.AntiLagEnabled;
             UpdateToggleButtons();
             SaveSettingsSafe();
-            await _hostService.ApplySettingsAsync(_settings, reloadIfCodecChanged: true, prevH264);
+            await RunSafeAsync(
+                () => _hostService.ApplySettingsAsync(_settings, reloadIfCodecChanged: true, prevH264),
+                "ToggleAntiLag");
+            FocusWebView();
         };
 
-        _btnTrimRam.Click += async (_, _) => await TrimRamAsync();
+        _btnTrimRam.Click += async (_, _) =>
+        {
+            await RunSafeAsync(TrimRamAsync, "TrimRamClick");
+            FocusWebView();
+        };
+
         _btnSettings.Click += (_, _) => _settingsMenu.Show(_btnSettings, new Point(0, _btnSettings.Height));
     }
 
@@ -310,6 +342,11 @@ public sealed class MainForm : Form
         try
         {
             await _hostService.InitializeAsync(_settings);
+            if (IsDisposed)
+            {
+                return;
+            }
+
             var core = _hostService.Core!;
 
             core.HistoryChanged += (_, _) =>
@@ -348,19 +385,22 @@ public sealed class MainForm : Form
         catch (Exception ex)
         {
             AppLogger.Error("WebView2 initialization failed", ex);
-            MessageBox.Show(
-                this,
-                $"Gagal menjalankan WebView2 Runtime:\n{ex.Message}\n\nPastikan Microsoft Edge WebView2 Runtime terpasang di Windows.",
-                "YTLite",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error);
+            if (!IsDisposed)
+            {
+                MessageBox.Show(
+                    this,
+                    $"Gagal menjalankan WebView2 Runtime:\n{ex.Message}\n\nPastikan Microsoft Edge WebView2 Runtime terpasang di Windows.",
+                    "YTLite",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
         }
     }
 
     private void OnCoreNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
-        var currentUrl = _webView.Source?.ToString();
-        var action = UrlPolicy.ClassifyNewWindow(e.Uri, currentUrl);
+        var sourceUrl = e.OriginalSourceFrameInfo?.Source ?? _webView.Source?.ToString();
+        var action = UrlPolicy.ClassifyNewWindow(e.Uri, sourceUrl);
 
         switch (action)
         {
@@ -376,7 +416,14 @@ public sealed class MainForm : Form
                     e,
                     deferral,
                     _hostService.ConfigureCoreWebViewAsync,
-                    _appIcon);
+                    _appIcon,
+                    uri =>
+                    {
+                        if (!IsDisposed)
+                        {
+                            BeginInvoke(() => _hostService.Core?.Navigate(uri));
+                        }
+                    });
                 popup.Show(this);
                 break;
 
@@ -410,6 +457,11 @@ public sealed class MainForm : Form
 
         BeginInvoke(() =>
         {
+            if (IsDisposed)
+            {
+                return;
+            }
+
             if (core.ContainsFullScreenElement && !_isFullscreen)
             {
                 _isFullscreen = true;
@@ -449,11 +501,14 @@ public sealed class MainForm : Form
         await _hostService.ApplySettingsAsync(_settings, reloadIfCodecChanged: true, prev);
     }
 
-    private bool _lastEffectiveForceH264 = true;
-
     private async Task TrimRamAsync()
     {
         await _hostService.TrimMemoryAsync();
+        if (IsDisposed)
+        {
+            return;
+        }
+
         _ramToastUntil = DateTimeOffset.UtcNow.AddSeconds(3);
         _lblRam.Text = "RAM dibersihkan";
         _lblRam.ForeColor = Color.FromArgb(130, 220, 155);
@@ -480,7 +535,7 @@ public sealed class MainForm : Form
     {
         var dir = Path.Combine(AppContext.BaseDirectory, "extensions", "custom");
         Directory.CreateDirectory(dir);
-        Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });
+        Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
     }
 
     private void UpdateToggleButtons()
@@ -545,6 +600,11 @@ public sealed class MainForm : Form
         try
         {
             var actuallyPlaying = await _hostService.QueryIsPlayingAsync();
+            if (IsDisposed || !_idleTracker.IsInTray)
+            {
+                return;
+            }
+
             now = DateTimeOffset.UtcNow;
             if (actuallyPlaying)
             {
@@ -554,8 +614,16 @@ public sealed class MainForm : Form
 
             if (_idleTracker.ShouldSuspend(now) && await _hostService.TrySuspendAsync())
             {
-                _idleTracker.MarkSuspended();
-                AppLogger.Info("Suspended idle WebView2 renderer while in tray.");
+                if (!_idleTracker.IsInTray)
+                {
+                    _hostService.Resume();
+                    return;
+                }
+
+                if (_idleTracker.MarkSuspended())
+                {
+                    AppLogger.Info("Suspended idle WebView2 renderer while in tray.");
+                }
             }
         }
         finally
@@ -593,6 +661,7 @@ public sealed class MainForm : Form
         }
 
         NativeWindowHelper.BringWindowToFront(Handle);
+        FocusWebView();
     }
 
     private void OnMainFormClosing(object? sender, FormClosingEventArgs e)
@@ -629,6 +698,26 @@ public sealed class MainForm : Form
         catch (Exception ex)
         {
             AppLogger.Error("Failed saving settings", ex);
+        }
+    }
+
+    private void FocusWebView()
+    {
+        if (!IsDisposed && !_webView.IsDisposed && _webView.Visible)
+        {
+            _webView.Focus();
+        }
+    }
+
+    private static async Task RunSafeAsync(Func<Task> action, string context)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error($"Unhandled async UI error in {context}", ex);
         }
     }
 
@@ -669,7 +758,7 @@ public sealed class MainForm : Form
     {
         if (keyData == (Keys.Alt | Keys.Left))
         {
-            if (_webView.CanGoBack)
+            if (_webView.CoreWebView2 is not null && _webView.CanGoBack)
             {
                 _webView.GoBack();
             }
@@ -678,7 +767,7 @@ public sealed class MainForm : Form
 
         if (keyData == (Keys.Alt | Keys.Right))
         {
-            if (_webView.CanGoForward)
+            if (_webView.CoreWebView2 is not null && _webView.CanGoForward)
             {
                 _webView.GoForward();
             }
@@ -687,7 +776,10 @@ public sealed class MainForm : Form
 
         if (keyData == Keys.F5)
         {
-            _webView.Reload();
+            if (_webView.CoreWebView2 is not null)
+            {
+                _webView.Reload();
+            }
             return true;
         }
 
@@ -707,5 +799,22 @@ public sealed class MainForm : Form
             _appIcon.Dispose();
         }
         base.Dispose(disposing);
+    }
+
+    private Padding ScalePadding(int left, int top, int right, int bottom)
+    {
+        return new Padding(
+            LogicalToDeviceUnits(left),
+            LogicalToDeviceUnits(top),
+            LogicalToDeviceUnits(right),
+            LogicalToDeviceUnits(bottom));
+    }
+
+    private sealed class NonSelectableButton : Button
+    {
+        public NonSelectableButton()
+        {
+            SetStyle(ControlStyles.Selectable, false);
+        }
     }
 }

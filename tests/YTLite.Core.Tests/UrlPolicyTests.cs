@@ -97,6 +97,39 @@ public sealed class UrlPolicyTests
         Assert.Equal(PopupAction.OpenExternalBrowser, action);
     }
 
+    [Fact]
+    public void ClassifyNewWindow_NestedSsoPopupInAuthChain_StaysInAuthPopup()
+    {
+        var action = UrlPolicy.ClassifyNewWindow(
+            "https://mfa.company.example/verify",
+            "https://sso.company.example/saml",
+            inAuthChain: true);
+
+        Assert.Equal(PopupAction.OpenAuthPopup, action);
+    }
+
+    [Fact]
+    public void ClassifyNewWindow_AboutBlankInAuthChain_StaysInAuthPopup()
+    {
+        var action = UrlPolicy.ClassifyNewWindow(
+            "about:blank",
+            "https://sso.company.example/saml",
+            inAuthChain: true);
+
+        Assert.Equal(PopupAction.OpenAuthPopup, action);
+    }
+
+    [Fact]
+    public void ClassifyNewWindow_YouTubeTargetFromAuthChain_NavigatesMainWindow()
+    {
+        var action = UrlPolicy.ClassifyNewWindow(
+            "https://www.youtube.com/watch?v=abc",
+            "https://accounts.google.com/",
+            inAuthChain: true);
+
+        Assert.Equal(PopupAction.NavigateMainWindow, action);
+    }
+
     [Theory]
     [InlineData("javascript:void(0)")]
     [InlineData("data:text/html,hi")]

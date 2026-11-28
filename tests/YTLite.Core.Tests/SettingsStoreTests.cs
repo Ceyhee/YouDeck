@@ -152,6 +152,35 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void ClampWindowBounds_RelocatesWindowWhenTitleBarIsOffScreenAboveTop()
+    {
+        var screens = new[] { new RectBounds(0, 0, 1920, 1040) };
+        var saved = new WindowBounds(200, -500, 1200, 700, IsMaximized: false);
+
+        var clamped = SettingsStore.ClampWindowBounds(saved, screens);
+
+        Assert.True(clamped.Y >= 0);
+        Assert.Equal(360, clamped.X);
+        Assert.Equal(170, clamped.Y);
+        Assert.Equal(1200, clamped.Width);
+        Assert.Equal(700, clamped.Height);
+    }
+
+    [Fact]
+    public void ClampWindowBounds_ClampsOversizedWindowToMatchedScreenWorkingArea()
+    {
+        var screens = new[] { new RectBounds(0, 0, 1366, 728) };
+        var saved = new WindowBounds(50, 50, 3840, 2160, IsMaximized: false);
+
+        var clamped = SettingsStore.ClampWindowBounds(saved, screens);
+
+        Assert.Equal(1366, clamped.Width);
+        Assert.Equal(728, clamped.Height);
+        Assert.True(clamped.X >= 0);
+        Assert.True(clamped.Y >= 0);
+    }
+
+    [Fact]
     public void ClampWindowBounds_WhenScreensEmpty_ReturnsNormalizedDimensions()
     {
         var saved = new WindowBounds(10, 20, 400, 300, IsMaximized: true);

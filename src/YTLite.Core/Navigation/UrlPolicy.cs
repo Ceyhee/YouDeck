@@ -63,7 +63,7 @@ public static class UrlPolicy
         return !string.IsNullOrWhiteSpace(host) && YouTubeAppHosts.Contains(host.Trim());
     }
 
-    public static PopupAction ClassifyNewWindow(string? targetUrl, string? sourceUrl)
+    public static PopupAction ClassifyNewWindow(string? targetUrl, string? sourceUrl, bool inAuthChain = false)
     {
         string? sourceHost = null;
         if (!string.IsNullOrWhiteSpace(sourceUrl) &&
@@ -80,7 +80,9 @@ public static class UrlPolicy
         var trimmedTarget = targetUrl.Trim();
         if (trimmedTarget.Equals("about:blank", StringComparison.OrdinalIgnoreCase))
         {
-            return IsGoogleAuthHost(sourceHost) ? PopupAction.OpenAuthPopup : PopupAction.Ignore;
+            return inAuthChain || IsGoogleAuthHost(sourceHost)
+                ? PopupAction.OpenAuthPopup
+                : PopupAction.Ignore;
         }
 
         if (!Uri.TryCreate(trimmedTarget, UriKind.Absolute, out var targetUri))
@@ -94,7 +96,7 @@ public static class UrlPolicy
             return PopupAction.Ignore;
         }
 
-        if (IsGoogleAuthHost(targetUri.Host) || IsGoogleAuthHost(sourceHost))
+        if (IsGoogleAuthHost(targetUri.Host))
         {
             return PopupAction.OpenAuthPopup;
         }
@@ -102,6 +104,11 @@ public static class UrlPolicy
         if (IsYouTubeAppHost(targetUri.Host))
         {
             return PopupAction.NavigateMainWindow;
+        }
+
+        if (inAuthChain || IsGoogleAuthHost(sourceHost))
+        {
+            return PopupAction.OpenAuthPopup;
         }
 
         return PopupAction.OpenExternalBrowser;

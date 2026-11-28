@@ -102,70 +102,91 @@ public sealed class WebView2HostService
         bool reloadIfCodecChanged,
         bool previousEffectiveForceH264)
     {
-        var core = _webView.CoreWebView2;
+        var core = _webView.IsDisposed ? null : _webView.CoreWebView2;
         if (core is null)
         {
             return;
         }
 
-        if (_builtInAdblockExtension is not null &&
-            _builtInAdblockExtension.IsEnabled != settings.AdblockEnabled)
+        try
         {
-            await _builtInAdblockExtension.EnableAsync(settings.AdblockEnabled);
+            if (_builtInAdblockExtension is not null &&
+                _builtInAdblockExtension.IsEnabled != settings.AdblockEnabled)
+            {
+                await _builtInAdblockExtension.EnableAsync(settings.AdblockEnabled);
+            }
+
+            if (!string.IsNullOrEmpty(_currentScriptId))
+            {
+                core.RemoveScriptToExecuteOnDocumentCreated(_currentScriptId);
+            }
+
+            var nextScript = ScriptConfigBuilder.BuildDocumentStartScript(settings, _coreJs, _injectJs);
+            _currentScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(nextScript);
+
+            var configJson = ScriptConfigBuilder.BuildConfigJson(settings);
+            await core.ExecuteScriptAsync($"window.__YTLITE_APPLY_CONFIG__?.({configJson});");
+
+            if (reloadIfCodecChanged && previousEffectiveForceH264 != settings.EffectiveForceH264)
+            {
+                core.Reload();
+            }
         }
-
-        if (!string.IsNullOrEmpty(_currentScriptId))
+        catch (Exception ex)
         {
-            core.RemoveScriptToExecuteOnDocumentCreated(_currentScriptId);
-        }
-
-        var nextScript = ScriptConfigBuilder.BuildDocumentStartScript(settings, _coreJs, _injectJs);
-        _currentScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(nextScript);
-
-        var configJson = ScriptConfigBuilder.BuildConfigJson(settings);
-        await core.ExecuteScriptAsync($"window.__YTLITE_APPLY_CONFIG__?.({configJson});");
-
-        if (reloadIfCodecChanged && previousEffectiveForceH264 != settings.EffectiveForceH264)
-        {
-            core.Reload();
+            AppLogger.Error("ApplySettingsAsync failed", ex);
         }
     }
 
     public async Task TrimMemoryAsync()
     {
-        var core = _webView.CoreWebView2;
+        var core = _webView.IsDisposed ? null : _webView.CoreWebView2;
         if (core is null)
         {
             return;
         }
 
-        core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
-        await core.Profile.ClearBrowsingDataAsync(
-            CoreWebView2BrowsingDataKinds.DiskCache |
-            CoreWebView2BrowsingDataKinds.CacheStorage);
+        try
+        {
+            core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
+            await core.Profile.ClearBrowsingDataAsync(
+                CoreWebView2BrowsingDataKinds.DiskCache |
+                CoreWebView2BrowsingDataKinds.CacheStorage);
 
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("TrimMemoryAsync failed", ex);
+        }
     }
 
     public async Task ClearSessionAndLogoutAsync()
     {
-        var core = _webView.CoreWebView2;
+        var core = _webView.IsDisposed ? null : _webView.CoreWebView2;
         if (core is null)
         {
             return;
         }
 
-        await core.Profile.ClearBrowsingDataAsync(
-            CoreWebView2BrowsingDataKinds.Cookies |
-            CoreWebView2BrowsingDataKinds.AllDomStorage |
-            CoreWebView2BrowsingDataKinds.PasswordAutosave |
-            CoreWebView2BrowsingDataKinds.GeneralAutofill |
-            CoreWebView2BrowsingDataKinds.DiskCache |
-            CoreWebView2BrowsingDataKinds.CacheStorage);
+        try
+        {
+            await core.Profile.ClearBrowsingDataAsync(
+                CoreWebView2BrowsingDataKinds.Cookies |
+                CoreWebView2BrowsingDataKinds.AllDomStorage |
+                CoreWebView2BrowsingDataKinds.PasswordAutosave |
+                CoreWebView2BrowsingDataKinds.GeneralAutofill |
+                CoreWebView2BrowsingDataKinds.DiskCache |
+                CoreWebView2BrowsingDataKinds.CacheStorage);
 
-        core.Navigate("https://www.youtube.com");
+            core.Navigate("https://www.youtube.com");
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("ClearSessionAndLogoutAsync failed", ex);
+        }
     }
 
     public async Task<bool> QueryIsPlayingAsync()

@@ -21,39 +21,52 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
-    public void Defaults_MatchApprovedSpecification()
+    public void Defaults_MatchApprovedV2Specification()
     {
         var settings = new AppSettings();
 
         Assert.True(settings.AdblockEnabled);
         Assert.True(settings.AntiLagEnabled);
-        Assert.True(settings.ForceH264);
+        Assert.Equal(VideoCodecMode.BalancedVp9, settings.CodecMode);
+        Assert.Equal("vp9", settings.EffectiveCodecModeString);
         Assert.True(settings.DisableVisualBloat);
         Assert.False(settings.HideShorts);
         Assert.False(settings.FocusMode);
         Assert.False(settings.SponsorBlockEnabled);
+        Assert.Equal("auto", settings.PreferredQuality);
+        Assert.Equal(100, settings.VolumeBoostPercent);
+        Assert.Equal(1.0, settings.DefaultPlaybackSpeed);
+        Assert.False(settings.AutoTheaterMode);
+        Assert.True(settings.HideYouTubeMiniGuide);
+        Assert.True(settings.VideoFilters.IsNeutral);
         Assert.True(settings.MinimizeToTray);
         Assert.False(settings.CloseToTray);
         Assert.Null(settings.Window);
     }
 
     [Fact]
-    public void EffectiveFlags_RespectMasterAntiLagToggleWithoutLosingSubFlags()
+    public void EffectiveFlags_RespectMasterAntiLagToggleAndCodecModes()
     {
         var settings = new AppSettings
         {
             AntiLagEnabled = false,
-            ForceH264 = true,
+            CodecMode = VideoCodecMode.LiteH264,
             DisableVisualBloat = true
         };
 
         Assert.False(settings.EffectiveForceH264);
         Assert.False(settings.EffectiveDisableVisualBloat);
+        Assert.Equal("h264", settings.EffectiveCodecModeString);
 
         settings.AntiLagEnabled = true;
-
         Assert.True(settings.EffectiveForceH264);
         Assert.True(settings.EffectiveDisableVisualBloat);
+
+        settings.CodecMode = VideoCodecMode.BalancedVp9;
+        Assert.Equal("vp9", settings.EffectiveCodecModeString);
+
+        settings.CodecMode = VideoCodecMode.BestAuto;
+        Assert.Equal("best", settings.EffectiveCodecModeString);
     }
 
     [Fact]
@@ -65,40 +78,97 @@ public sealed class SettingsStoreTests : IDisposable
 
         Assert.True(settings.AdblockEnabled);
         Assert.True(settings.AntiLagEnabled);
+        Assert.Equal(VideoCodecMode.BalancedVp9, settings.CodecMode);
         Assert.False(settings.HideShorts);
     }
 
     [Fact]
-    public void SaveAndLoad_RoundTripsAllProperties()
+    public void SaveAndLoad_RoundTripsAllV2Properties()
     {
         var path = Path.Combine(_tempDir, "Data", "settings.json");
         var original = new AppSettings
         {
             AdblockEnabled = false,
             AntiLagEnabled = true,
-            ForceH264 = false,
+            CodecMode = VideoCodecMode.BestAuto,
             DisableVisualBloat = true,
-            HideShorts = true,
-            FocusMode = true,
-            SponsorBlockEnabled = true,
+            PreferredQuality = "hd1440",
+            VolumeBoostPercent = 180,
+            DefaultPlaybackSpeed = 1.5,
+            AutoTheaterMode = true,
+            HideYouTubeMiniGuide = false,
             MinimizeToTray = false,
             CloseToTray = true,
             Window = new WindowBounds(120, 80, 1280, 760, IsMaximized: true)
         };
+        original.VideoFilters.Sharpen = 40;
+        original.VideoFilters.Contrast = 112;
+        original.VideoFilters.ActivePreset = "sharp_hd";
+        original.ContentFilters.HideShorts = true;
+        original.ContentFilters.HideEndscreenCards = true;
+        original.ContentFilters.FocusMode = true;
+        original.ContentFilters.ReturnYouTubeDislike = true;
+        original.ContentFilters.BlockedTerms.Add("clickbait");
+        original.ContentFilters.CustomCss = "#masthead { opacity: 0.9; }";
+        original.SponsorBlock.Enabled = true;
+        original.SponsorBlock.Intro = true;
 
         SettingsStore.Save(path, original);
         var loaded = SettingsStore.Load(path);
 
         Assert.False(loaded.AdblockEnabled);
         Assert.True(loaded.AntiLagEnabled);
-        Assert.False(loaded.ForceH264);
+        Assert.Equal(VideoCodecMode.BestAuto, loaded.CodecMode);
         Assert.True(loaded.DisableVisualBloat);
+        Assert.Equal("hd1440", loaded.PreferredQuality);
+        Assert.Equal(180, loaded.VolumeBoostPercent);
+        Assert.Equal(1.5, loaded.DefaultPlaybackSpeed);
+        Assert.True(loaded.AutoTheaterMode);
+        Assert.False(loaded.HideYouTubeMiniGuide);
+        Assert.Equal(40, loaded.VideoFilters.Sharpen);
+        Assert.Equal(112, loaded.VideoFilters.Contrast);
+        Assert.Equal("sharp_hd", loaded.VideoFilters.ActivePreset);
         Assert.True(loaded.HideShorts);
+        Assert.True(loaded.ContentFilters.HideEndscreenCards);
         Assert.True(loaded.FocusMode);
+        Assert.True(loaded.ContentFilters.ReturnYouTubeDislike);
+        Assert.Contains("clickbait", loaded.ContentFilters.BlockedTerms);
+        Assert.Equal("#masthead { opacity: 0.9; }", loaded.ContentFilters.CustomCss);
         Assert.True(loaded.SponsorBlockEnabled);
+        Assert.True(loaded.SponsorBlock.Intro);
         Assert.False(loaded.MinimizeToTray);
         Assert.True(loaded.CloseToTray);
         Assert.Equal(original.Window, loaded.Window);
+    }
+
+    [Fact]
+    public void Load_MigratesV1SettingsJsonToBalancedVp9AndPreservesLegacyFlags()
+    {
+        var path = Path.Combine(_tempDir, "settings.json");
+        File.WriteAllText(path, """
+        {
+          "AdblockEnabled": true,
+          "AntiLagEnabled": true,
+          "ForceH264": true,
+          "DisableVisualBloat": true,
+          "HideShorts": true,
+          "FocusMode": true,
+          "SponsorBlockEnabled": true,
+          "MinimizeToTray": false,
+          "CloseToTray": true,
+          "Window": { "X": 100, "Y": 100, "Width": 1200, "Height": 720, "IsMaximized": false }
+        }
+        """);
+
+        var loaded = SettingsStore.Load(path);
+
+        Assert.Equal(VideoCodecMode.BalancedVp9, loaded.CodecMode);
+        Assert.True(loaded.ContentFilters.HideShorts);
+        Assert.True(loaded.ContentFilters.FocusMode);
+        Assert.True(loaded.SponsorBlock.Enabled);
+        Assert.False(loaded.MinimizeToTray);
+        Assert.True(loaded.CloseToTray);
+        Assert.Equal(1200, loaded.Window?.Width);
     }
 
     [Fact]

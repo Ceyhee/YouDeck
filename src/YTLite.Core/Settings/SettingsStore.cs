@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace YTLite.Core.Settings;
 
 /// <summary>
-/// Loads, atomically saves, and validates portable application settings.
+/// Loads, atomically saves, migrates v1 settings, and validates window bounds.
 /// </summary>
 public static class SettingsStore
 {
@@ -30,6 +30,7 @@ public static class SettingsStore
                 return new AppSettings();
             }
 
+            NormalizeAndMigrate(json, parsed);
             return parsed;
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or IOException or UnauthorizedAccessException)
@@ -95,6 +96,76 @@ public static class SettingsStore
         var centeredY = primary.Top + (primary.Height - fallbackHeight) / 2;
 
         return new WindowBounds(centeredX, centeredY, fallbackWidth, fallbackHeight, saved.IsMaximized);
+    }
+
+    private static void NormalizeAndMigrate(string rawJson, AppSettings settings)
+    {
+        settings.VideoFilters ??= new VideoFilterSettings();
+        settings.ContentFilters ??= new ContentFilterSettings();
+        settings.SponsorBlock ??= new SponsorBlockSettings();
+        settings.ContentFilters.BlockedTerms ??= [];
+        settings.ContentFilters.CustomCss ??= string.Empty;
+
+        using var doc = JsonDocument.Parse(rawJson);
+        var root = doc.RootElement;
+        if (root.ValueKind == JsonValueKind.Object)
+        {
+            if (!HasPropertyIgnoreCase(root, "ContentFilters"))
+            {
+                if (TryGetBoolIgnoreCase(root, "HideShorts", out var hideShorts))
+                {
+                    settings.ContentFilters.HideShorts = hideShorts;
+                }
+                if (TryGetBoolIgnoreCase(root, "FocusMode", out var focusMode))
+                {
+                    settings.ContentFilters.FocusMode = focusMode;
+                }
+            }
+
+            if (!HasPropertyIgnoreCase(root, "SponsorBlock") &&
+                TryGetBoolIgnoreCase(root, "SponsorBlockEnabled", out var sbEnabled))
+            {
+                settings.SponsorBlock.Enabled = sbEnabled;
+            }
+        }
+
+        settings.VolumeBoostPercent = Math.Clamp(settings.VolumeBoostPercent, 100, 300);
+        settings.DefaultPlaybackSpeed = Math.Clamp(settings.DefaultPlaybackSpeed, 0.25, 4.0);
+        settings.VideoFilters.Sharpen = Math.Clamp(settings.VideoFilters.Sharpen, 0, 100);
+        settings.VideoFilters.Brightness = Math.Clamp(settings.VideoFilters.Brightness, 50, 150);
+        settings.VideoFilters.Contrast = Math.Clamp(settings.VideoFilters.Contrast, 50, 160);
+        settings.VideoFilters.Saturation = Math.Clamp(settings.VideoFilters.Saturation, 0, 200);
+        settings.VideoFilters.Gamma = Math.Clamp(settings.VideoFilters.Gamma, 60, 160);
+        settings.VideoFilters.Warmth = Math.Clamp(settings.VideoFilters.Warmth, 0, 60);
+        settings.VideoFilters.Hue = Math.Clamp(settings.VideoFilters.Hue, -180, 180);
+        settings.VideoFilters.Grayscale = Math.Clamp(settings.VideoFilters.Grayscale, 0, 100);
+    }
+
+    private static bool HasPropertyIgnoreCase(JsonElement obj, string name)
+    {
+        foreach (var prop in obj.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool TryGetBoolIgnoreCase(JsonElement obj, string name, out bool value)
+    {
+        foreach (var prop in obj.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase) &&
+                (prop.Value.ValueKind is JsonValueKind.True or JsonValueKind.False))
+            {
+                value = prop.Value.GetBoolean();
+                return true;
+            }
+        }
+        value = false;
+        return false;
     }
 
     private static void BackupCorruptFile(string filePath)

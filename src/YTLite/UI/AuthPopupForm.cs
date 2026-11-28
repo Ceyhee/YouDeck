@@ -39,18 +39,18 @@ public sealed class AuthPopupForm : Form
         Text = "Login Google - YTLite";
         Size = LogicalToDeviceUnits(new Size(520, 680));
         StartPosition = FormStartPosition.CenterParent;
-        BackColor = DarkColors.ToolbarBackground;
-        ForeColor = DarkColors.TextPrimary;
+        BackColor = Theme.ChromeBg;
+        ForeColor = Theme.TextPrimary;
         Icon = appIcon;
 
         _webView = new WebView2
         {
             Dock = DockStyle.Fill,
-            DefaultBackgroundColor = DarkColors.ToolbarBackground
+            DefaultBackgroundColor = Theme.CanvasBg
         };
         Controls.Add(_webView);
 
-        HandleCreated += (_, _) => NativeWindowHelper.ApplyDarkTitleBar(Handle);
+        HandleCreated += (_, _) => NativeWindowHelper.ApplyWindows11Chrome(Handle);
         Shown += async (_, _) => await InitializePopupAsync();
         FormClosed += (_, _) => CompleteDeferralSafe();
     }

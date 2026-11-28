@@ -49,8 +49,8 @@ public static class SettingsMenuBuilder
 
         var h264Item = AddToggle(
             "Paksa Codec H.264 (maks 1080p, paling ringan)",
-            () => settings.ForceH264,
-            v => settings.ForceH264 = v);
+            () => settings.CodecMode == VideoCodecMode.LiteH264,
+            v => settings.CodecMode = v ? VideoCodecMode.LiteH264 : VideoCodecMode.BalancedVp9);
 
         var visualBloatItem = AddToggle(
             "Matikan Efek Berat (Ambient, Preview, Animasi)",
@@ -122,7 +122,7 @@ public static class SettingsMenuBuilder
 
         menu.Opening += (_, _) =>
         {
-            h264Item.Checked = settings.ForceH264;
+            h264Item.Checked = settings.CodecMode == VideoCodecMode.LiteH264;
             visualBloatItem.Checked = settings.DisableVisualBloat;
             hideShortsItem.Checked = settings.HideShorts;
             focusModeItem.Checked = settings.FocusMode;

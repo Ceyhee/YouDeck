@@ -25,7 +25,9 @@
     "feedAdMetadataViewModel"
   ]);
 
-  const BLOCKED_VIDEO_CODECS_RE = /(?:^|[^a-z0-9])(av01|vp09|vp9|vp8)(?:[^a-z0-9]|$)/i;
+  const BLOCKED_H264_ONLY_RE = /(?:^|[^a-z0-9])(av01|vp09|vp9|vp8)(?:[^a-z0-9]|$)/i;
+  const BLOCKED_AV1_ONLY_RE = /(?:^|[^a-z0-9])av01(?:[^a-z0-9]|$)/i;
+  const QUALITY_LADDER = ["hd2160", "hd1440", "hd1080", "hd720", "large", "medium", "small"];
 
   function isYouTubeAppHostname(hostname) {
     if (typeof hostname !== "string" || hostname.trim() === "") {
@@ -34,8 +36,8 @@
     return YOUTUBE_APP_HOSTS.has(hostname.trim().toLowerCase());
   }
 
-  function shouldAllowMediaType(mimeType, forceH264) {
-    if (!forceH264) {
+  function shouldAllowMediaType(mimeType, codecModeOrForceH264) {
+    if (codecModeOrForceH264 === false || codecModeOrForceH264 === "best") {
       return true;
     }
     if (typeof mimeType !== "string" || mimeType.trim() === "") {
@@ -47,7 +49,142 @@
       return true;
     }
 
-    return !BLOCKED_VIDEO_CODECS_RE.test(lower);
+    if (codecModeOrForceH264 === "vp9" || codecModeOrForceH264 === "balanced") {
+      return !BLOCKED_AV1_ONLY_RE.test(lower);
+    }
+
+    if (codecModeOrForceH264 === true || codecModeOrForceH264 === "h264") {
+      return !BLOCKED_H264_ONLY_RE.test(lower);
+    }
+
+    return true;
+  }
+
+  function buildSharpenKernelMatrix(sharpenPercent) {
+    if (!Number.isFinite(sharpenPercent) || sharpenPercent <= 0) {
+      return null;
+    }
+    const clamped = Math.min(100, Math.max(0, sharpenPercent));
+    const k = (clamped / 100) * 0.85;
+    const neg = (-k).toFixed(3);
+    const center = (1 + 4 * k).toFixed(3);
+    return `0 ${neg} 0 ${neg} ${center} ${neg} 0 ${neg} 0`;
+  }
+
+  function buildVideoFilterCss(vf, bypassPreview) {
+    if (!vf || !vf.enabled || bypassPreview) {
+      return "";
+    }
+
+    const sharpen = Number(vf.sharpen) || 0;
+    const brightness = Number.isFinite(vf.brightness) ? vf.brightness : 100;
+    const contrast = Number.isFinite(vf.contrast) ? vf.contrast : 100;
+    const saturation = Number.isFinite(vf.saturation) ? vf.saturation : 100;
+    const gamma = Number.isFinite(vf.gamma) ? vf.gamma : 100;
+    const warmth = Number(vf.warmth) || 0;
+    const hue = Number(vf.hue) || 0;
+    const grayscale = Number(vf.grayscale) || 0;
+
+    if (
+      sharpen <= 0 &&
+      brightness === 100 &&
+      contrast === 100 &&
+      saturation === 100 &&
+      gamma === 100 &&
+      warmth <= 0 &&
+      hue === 0 &&
+      grayscale <= 0
+    ) {
+      return "";
+    }
+
+    const parts = [];
+    if (sharpen > 0) parts.push("url(#ytlite-sharpen)");
+    if (gamma !== 100) parts.push("url(#ytlite-gamma)");
+    if (brightness !== 100) parts.push(`brightness(${(brightness / 100).toFixed(2)})`);
+    if (contrast !== 100) parts.push(`contrast(${(contrast / 100).toFixed(2)})`);
+    if (saturation !== 100) parts.push(`saturate(${(saturation / 100).toFixed(2)})`);
+    if (warmth > 0) parts.push(`sepia(${(warmth / 100).toFixed(2)})`);
+    if (hue !== 0) parts.push(`hue-rotate(${Math.round(hue)}deg)`);
+    if (grayscale > 0) parts.push(`grayscale(${(grayscale / 100).toFixed(2)})`);
+
+    return parts.join(" ");
+  }
+
+  function normalizeTerms(blockedTerms) {
+    if (!Array.isArray(blockedTerms)) {
+      return [];
+    }
+    const clean = [];
+    for (let i = 0; i < blockedTerms.length; i++) {
+      const t = blockedTerms[i];
+      if (typeof t === "string" && t.trim() !== "") {
+        clean.push(t.trim().toLowerCase());
+      }
+    }
+    return clean;
+  }
+
+  function matchesBlockedFilter(text, blockedTerms) {
+    if (typeof text !== "string" || text === "") {
+      return false;
+    }
+    const terms = normalizeTerms(blockedTerms);
+    if (terms.length === 0) {
+      return false;
+    }
+    const lower = text.toLowerCase();
+    for (let i = 0; i < terms.length; i++) {
+      if (lower.includes(terms[i])) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function readTextObject(obj) {
+    if (!obj || typeof obj !== "object") {
+      return "";
+    }
+    if (typeof obj.simpleText === "string") {
+      return obj.simpleText;
+    }
+    if (Array.isArray(obj.runs)) {
+      let out = "";
+      for (let i = 0; i < obj.runs.length; i++) {
+        if (obj.runs[i] && typeof obj.runs[i].text === "string") {
+          out += obj.runs[i].text;
+        }
+      }
+      return out;
+    }
+    return "";
+  }
+
+  function extractFeedCardSearchText(item) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      return "";
+    }
+    const renderer =
+      item.videoRenderer ||
+      item.compactVideoRenderer ||
+      item.gridVideoRenderer ||
+      (item.richItemRenderer &&
+        item.richItemRenderer.content &&
+        item.richItemRenderer.content.videoRenderer);
+
+    if (!renderer || typeof renderer !== "object") {
+      return "";
+    }
+
+    return [
+      readTextObject(renderer.title),
+      readTextObject(renderer.longBylineText),
+      readTextObject(renderer.shortBylineText),
+      readTextObject(renderer.ownerText)
+    ]
+      .filter(Boolean)
+      .join(" ");
   }
 
   function hasAdRendererKey(obj) {
@@ -73,7 +210,7 @@
     return false;
   }
 
-  function pruneRecursive(node, depth, visited) {
+  function pruneRecursive(node, depth, visited, normalizedTerms, stats) {
     if (depth > 30 || node === null || typeof node !== "object") {
       return node;
     }
@@ -88,9 +225,17 @@
       for (let i = 0; i < node.length; i++) {
         const item = node[i];
         if (hasAdRendererKey(item)) {
+          if (stats) stats.prunedCount++;
           continue;
         }
-        kept.push(pruneRecursive(item, depth + 1, visited));
+        if (normalizedTerms.length > 0) {
+          const cardText = extractFeedCardSearchText(item);
+          if (cardText && matchesBlockedFilter(cardText, normalizedTerms)) {
+            if (stats) stats.prunedCount++;
+            continue;
+          }
+        }
+        kept.push(pruneRecursive(item, depth + 1, visited, normalizedTerms, stats));
       }
       node.length = 0;
       for (let i = 0; i < kept.length; i++) {
@@ -100,12 +245,15 @@
     }
 
     if (Array.isArray(node.adPlacements)) {
+      if (stats) stats.prunedCount += node.adPlacements.length;
       node.adPlacements = [];
     }
     if (Array.isArray(node.playerAds)) {
+      if (stats) stats.prunedCount += node.playerAds.length;
       node.playerAds = [];
     }
     if (Array.isArray(node.adSlots)) {
+      if (stats) stats.prunedCount += node.adSlots.length;
       node.adSlots = [];
     }
 
@@ -133,18 +281,20 @@
 
       const child = node[key];
       if (child && typeof child === "object") {
-        pruneRecursive(child, depth + 1, visited);
+        pruneRecursive(child, depth + 1, visited, normalizedTerms, stats);
       }
     }
 
     return node;
   }
 
-  function pruneYouTubePayload(payload) {
+  function pruneYouTubePayload(payload, options) {
     if (payload === null || typeof payload !== "object") {
       return payload;
     }
-    return pruneRecursive(payload, 0, new WeakSet());
+    const normalizedTerms = options ? normalizeTerms(options.blockedTerms) : [];
+    const stats = options && options.stats ? options.stats : null;
+    return pruneRecursive(payload, 0, new WeakSet(), normalizedTerms, stats);
   }
 
   function findActiveSponsorSegment(segments, currentTimeSeconds) {
@@ -199,12 +349,52 @@
     }
   }
 
+  function pickPreferredQuality(availableLevels, preferredQuality) {
+    if (
+      !Array.isArray(availableLevels) ||
+      availableLevels.length === 0 ||
+      typeof preferredQuality !== "string" ||
+      preferredQuality === "auto"
+    ) {
+      return null;
+    }
+
+    const targetIndex = QUALITY_LADDER.indexOf(preferredQuality);
+    if (targetIndex < 0) {
+      return null;
+    }
+
+    for (let i = targetIndex; i < QUALITY_LADDER.length; i++) {
+      if (availableLevels.includes(QUALITY_LADDER[i])) {
+        return QUALITY_LADDER[i];
+      }
+    }
+    return availableLevels[0] || null;
+  }
+
+  function clampPlaybackSpeed(speed) {
+    if (!Number.isFinite(speed)) {
+      return 1.0;
+    }
+    return Math.min(4.0, Math.max(0.25, speed));
+  }
+
+  function isValidAbLoop(start, end) {
+    return Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end > start + 0.25;
+  }
+
   const api = {
     isYouTubeAppHostname,
     shouldAllowMediaType,
+    buildSharpenKernelMatrix,
+    buildVideoFilterCss,
+    matchesBlockedFilter,
     pruneYouTubePayload,
     findActiveSponsorSegment,
-    extractVideoIdFromUrl
+    extractVideoIdFromUrl,
+    pickPreferredQuality,
+    clampPlaybackSpeed,
+    isValidAbLoop
   };
 
   globalScope.__YTLITE_CORE__ = api;

@@ -130,3 +130,138 @@ test("extractVideoIdFromUrl extracts 11-char video ids from watch and shorts URL
   assert.equal(core.extractVideoIdFromUrl("https://www.youtube.com/"), null);
   assert.equal(core.extractVideoIdFromUrl("not-a-url"), null);
 });
+
+test("shouldAllowMediaType supports 3-tier codec modes (vp9 balanced, best, h264)", () => {
+  // Balanced VP9: allows VP9/H264/audio, blocks only AV1
+  assert.equal(core.shouldAllowMediaType('video/mp4; codecs="av01.0.04M.08"', "vp9"), false);
+  assert.equal(core.shouldAllowMediaType('video/webm; codecs="vp9"', "vp9"), true);
+  assert.equal(core.shouldAllowMediaType('video/mp4; codecs="vp09.00.41.08"', "vp9"), true);
+  assert.equal(core.shouldAllowMediaType('video/mp4; codecs="avc1.42E01E"', "vp9"), true);
+  assert.equal(core.shouldAllowMediaType('audio/webm; codecs="opus"', "vp9"), true);
+
+  // Best Auto: allows everything including AV1
+  assert.equal(core.shouldAllowMediaType('video/mp4; codecs="av01.0.04M.08"', "best"), true);
+  assert.equal(core.shouldAllowMediaType('video/webm; codecs="vp9"', "best"), true);
+
+  // Lite H.264: blocks AV1, VP9, VP8
+  assert.equal(core.shouldAllowMediaType('video/mp4; codecs="av01.0.04M.08"', "h264"), false);
+  assert.equal(core.shouldAllowMediaType('video/webm; codecs="vp9"', "h264"), false);
+  assert.equal(core.shouldAllowMediaType('video/mp4; codecs="avc1.42E01E"', "h264"), true);
+});
+
+test("buildSharpenKernelMatrix and buildVideoFilterCss enforce neutral fast-path and bypass", () => {
+  assert.equal(core.buildSharpenKernelMatrix(0), null);
+  assert.equal(
+    core.buildSharpenKernelMatrix(50),
+    "0 -0.425 0 -0.425 2.700 -0.425 0 -0.425 0"
+  );
+
+  const neutral = {
+    enabled: true,
+    sharpen: 0,
+    brightness: 100,
+    contrast: 100,
+    saturation: 100,
+    gamma: 100,
+    warmth: 0,
+    hue: 0,
+    grayscale: 0
+  };
+  assert.equal(core.buildVideoFilterCss(neutral, false), "");
+  assert.equal(core.buildVideoFilterCss({ ...neutral, sharpen: 40, enabled: false }, false), "");
+  assert.equal(core.buildVideoFilterCss({ ...neutral, sharpen: 40 }, true), "");
+
+  const tuned = core.buildVideoFilterCss(
+    {
+      enabled: true,
+      sharpen: 35,
+      brightness: 105,
+      contrast: 110,
+      saturation: 120,
+      gamma: 95,
+      warmth: 25,
+      hue: 15,
+      grayscale: 10
+    },
+    false
+  );
+  assert.match(tuned, /url\(#ytlite-sharpen\)/);
+  assert.match(tuned, /url\(#ytlite-gamma\)/);
+  assert.match(tuned, /brightness\(1\.05\)/);
+  assert.match(tuned, /contrast\(1\.10\)/);
+  assert.match(tuned, /saturate\(1\.20\)/);
+  assert.match(tuned, /sepia\(0\.25\)/);
+  assert.match(tuned, /hue-rotate\(15deg\)/);
+  assert.match(tuned, /grayscale\(0\.10\)/);
+});
+
+test("pruneYouTubePayload tracks pruned stats and filters blocked keyword/channel feed items safely", () => {
+  assert.equal(core.matchesBlockedFilter("React Tutorial", ["  ", "react"]), true);
+  assert.equal(core.matchesBlockedFilter("C# Deep Dive", ["  ", "react"]), false);
+
+  const stats = { prunedCount: 0 };
+  const payload = {
+    adPlacements: [{ id: 1 }],
+    videoDetails: { videoId: "v1", title: "Sponsor video title should not break watch" },
+    streamingData: { formats: [{ itag: 22 }] },
+    playbackTracking: {
+      videostatsWatchtimeUrl: { baseUrl: "https://www.youtube.com/api/stats/watchtime" }
+    },
+    contents: {
+      items: [
+        {
+          richItemRenderer: {
+            content: {
+              videoRenderer: {
+                videoId: "bad1",
+                title: { runs: [{ text: "Gacha Clickbait News" }] },
+                longBylineText: { runs: [{ text: "NormalChan" }] }
+              }
+            }
+          }
+        },
+        {
+          compactVideoRenderer: {
+            videoId: "bad2",
+            title: { simpleText: "Normal Title" },
+            shortBylineText: { runs: [{ text: "SpamChannel" }] }
+          }
+        },
+        {
+          richItemRenderer: {
+            content: {
+              videoRenderer: {
+                videoId: "good1",
+                title: { runs: [{ text: "Windows 11 Graphics Pipeline" }] },
+                longBylineText: { runs: [{ text: "EngineeringChan" }] }
+              }
+            }
+          }
+        }
+      ]
+    }
+  };
+
+  core.pruneYouTubePayload(payload, { blockedTerms: ["clickbait", "spamchannel", "  "], stats });
+
+  assert.equal(stats.prunedCount, 3);
+  assert.equal(payload.contents.items.length, 1);
+  assert.equal(payload.contents.items[0].richItemRenderer.content.videoRenderer.videoId, "good1");
+  assert.equal(payload.streamingData.formats[0].itag, 22);
+  assert.equal(payload.videoDetails.videoId, "v1");
+});
+
+test("pickPreferredQuality, clampPlaybackSpeed, and isValidAbLoop behave accurately", () => {
+  assert.equal(core.pickPreferredQuality(["hd1080", "hd720"], "auto"), null);
+  assert.equal(core.pickPreferredQuality(["hd2160", "hd1440", "hd1080", "hd720"], "hd1080"), "hd1080");
+  assert.equal(core.pickPreferredQuality(["hd720", "large"], "hd1080"), "hd720");
+  assert.equal(core.pickPreferredQuality([], "hd1080"), null);
+
+  assert.equal(core.clampPlaybackSpeed(0.1), 0.25);
+  assert.equal(core.clampPlaybackSpeed(5.0), 4.0);
+  assert.equal(core.clampPlaybackSpeed(1.5), 1.5);
+
+  assert.equal(core.isValidAbLoop(10, 20), true);
+  assert.equal(core.isValidAbLoop(10, 10.1), false);
+  assert.equal(core.isValidAbLoop(-1, 10), false);
+});

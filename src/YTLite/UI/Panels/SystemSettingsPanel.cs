@@ -56,13 +56,16 @@ public sealed class SystemSettingsPanel : FlowLayoutPanel
         {
             Text =
                 "Ctrl + K          Command Palette & Cari URL\n" +
+                "F11               Fullscreen Layar Penuh\n" +
+                "Esc               Keluar Fullscreen / Zen / Panel\n" +
+                "Arahkan Mouse     Ke tepi atas saat Fullscreen/Zen\n" +
                 "Ctrl + Shift + M  Mini-Player Always on Top\n" +
                 "Ctrl + Shift + T  Zen Mode (Sembunyikan Chrome)\n" +
                 "Ctrl + Shift + S  Screenshot Frame Video PNG\n" +
                 "Alt + Panah       Kembali / Maju Halaman\n" +
                 "F5                Muat Ulang Halaman",
             AutoSize = false,
-            Size = LogicalToDeviceUnits(new Size(306, 114)),
+            Size = LogicalToDeviceUnits(new Size(306, 146)),
             BackColor = Theme.SurfaceBg,
             ForeColor = Theme.TextSecondary,
             Font = Theme.MonoFont(7.75f),

@@ -115,6 +115,7 @@ public sealed class ContentFilterSettings
 public sealed class AppSettings
 {
     public bool AdblockEnabled { get; set; } = true;
+    public bool UBlockOriginEnabled { get; set; } = true;
     public bool AntiLagEnabled { get; set; } = true;
     public VideoCodecMode CodecMode { get; set; } = VideoCodecMode.BalancedVp9;
     public bool DisableVisualBloat { get; set; } = true;

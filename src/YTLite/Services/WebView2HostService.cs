@@ -17,6 +17,8 @@ public sealed record VideoInfoSnapshot(
     double PlaybackRate,
     bool Paused);
 
+public sealed record HostHotkeyMessage(string Key, bool HadDomFullscreen);
+
 /// <summary>
 /// Manages WebView2 environment creation, clean Edge UA/CDP masking, MV3 extension lifecycle,
 /// script injection, command bridge, RAM trimming, and tray suspension.
@@ -28,6 +30,7 @@ public sealed class WebView2HostService
     private readonly string _userDataFolder;
     private CoreWebView2Environment? _environment;
     private CoreWebView2BrowserExtension? _builtInAdblockExtension;
+    private CoreWebView2BrowserExtension? _uBlockOriginExtension;
     private NormalizedUserAgent? _normalizedUserAgent;
     private string? _currentScriptId;
     private string _coreJs = string.Empty;
@@ -43,10 +46,15 @@ public sealed class WebView2HostService
     public CoreWebView2Environment? Environment => _environment;
     public CoreWebView2? Core => _webView.CoreWebView2;
     public int BrowserProcessId => _webView.CoreWebView2 is null ? 0 : unchecked((int)_webView.CoreWebView2.BrowserProcessId);
+    public bool IsUBlockOriginLoaded => _uBlockOriginExtension is not null;
+    public bool IsUBlockOriginEnabled => _uBlockOriginExtension?.IsEnabled == true;
+    public string? UBlockOriginExtensionId => _uBlockOriginExtension?.Id;
+    public string? UBlockOriginDisplayName => _uBlockOriginExtension?.Name;
 
     public event EventHandler<bool>? PlaybackStateChanged;
     public event EventHandler<int>? BlockedAdsDeltaReceived;
     public event EventHandler? VideoEndedReceived;
+    public event EventHandler<HostHotkeyMessage>? HotkeyReceived;
 
     public async Task InitializeAsync(AppSettings settings)
     {
@@ -172,6 +180,15 @@ public sealed class WebView2HostService
                 _builtInAdblockExtension.IsEnabled != settings.AdblockEnabled)
             {
                 await _builtInAdblockExtension.EnableAsync(settings.AdblockEnabled);
+            }
+
+            if (_uBlockOriginExtension is not null)
+            {
+                var wantUbol = settings.AdblockEnabled && settings.UBlockOriginEnabled;
+                if (_uBlockOriginExtension.IsEnabled != wantUbol)
+                {
+                    await _uBlockOriginExtension.EnableAsync(wantUbol);
+                }
             }
 
             if (!string.IsNullOrEmpty(_currentScriptId))
@@ -408,25 +425,81 @@ public sealed class WebView2HostService
 
     private async Task SyncExtensionsAsync(CoreWebView2 core, AppSettings settings)
     {
-        var discovered = ExtensionDiscovery.Discover(_baseDirectory);
+        ExtractionResult ubolExtract = default;
+        try
+        {
+            var ubolZip = Path.Combine(_baseDirectory, "extensions", "ublock-origin-lite.zip");
+            var ubolTarget = Path.Combine(_userDataFolder, "unpacked-extensions", "ublock-origin-lite");
+            ubolExtract = ExtensionArchiveExtractor.EnsureExtracted(ubolZip, ubolTarget);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Failed extracting bundled uBlock Origin Lite archive", ex);
+        }
+
+        var discovered = ExtensionDiscovery.Discover(_baseDirectory, ubolExtract.DirectoryPath);
         var installed = await core.Profile.GetBrowserExtensionsAsync();
 
         foreach (var item in discovered)
         {
             if (item.IsBuiltIn)
             {
-                foreach (var existing in installed.Where(e =>
-                    string.Equals(e.Name, item.Name, StringComparison.OrdinalIgnoreCase)))
-                {
-                    await existing.RemoveAsync();
-                }
+                var dirName = Path.GetFileName(item.DirectoryPath);
+                var isYtAdblock = string.Equals(dirName, "yt-adblock", StringComparison.OrdinalIgnoreCase);
 
-                _builtInAdblockExtension = await core.Profile.AddBrowserExtensionAsync(item.DirectoryPath);
-                if (_builtInAdblockExtension.IsEnabled != settings.AdblockEnabled)
+                if (isYtAdblock)
                 {
-                    await _builtInAdblockExtension.EnableAsync(settings.AdblockEnabled);
+                    foreach (var existing in installed.Where(e =>
+                        string.Equals(e.Name, item.Name, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        await existing.RemoveAsync();
+                    }
+
+                    _builtInAdblockExtension = await core.Profile.AddBrowserExtensionAsync(item.DirectoryPath);
+                    if (_builtInAdblockExtension.IsEnabled != settings.AdblockEnabled)
+                    {
+                        await _builtInAdblockExtension.EnableAsync(settings.AdblockEnabled);
+                    }
+                    AppLogger.Info($"Loaded built-in extension: {_builtInAdblockExtension.Name} (Enabled={_builtInAdblockExtension.IsEnabled})");
                 }
-                AppLogger.Info($"Loaded built-in extension: {_builtInAdblockExtension.Name} (Enabled={_builtInAdblockExtension.IsEnabled})");
+                else
+                {
+                    var matchingInstalled = installed.Where(e =>
+                        string.Equals(e.Name, item.Name, StringComparison.OrdinalIgnoreCase) ||
+                        e.Name.Contains("uBlock Origin", StringComparison.OrdinalIgnoreCase)).ToList();
+
+                    if (matchingInstalled.Count > 0 && !ubolExtract.ExtractedFresh)
+                    {
+                        _uBlockOriginExtension = matchingInstalled[0];
+                    }
+                    else
+                    {
+                        foreach (var existing in matchingInstalled)
+                        {
+                            await existing.RemoveAsync();
+                        }
+
+                        try
+                        {
+                            _uBlockOriginExtension = await core.Profile.AddBrowserExtensionAsync(item.DirectoryPath);
+                        }
+                        catch (Exception ex)
+                        {
+                            AppLogger.Error($"Failed loading uBlock Origin Lite from '{item.DirectoryPath}'", ex);
+                            _uBlockOriginExtension = null;
+                        }
+                    }
+
+                    if (_uBlockOriginExtension is not null)
+                    {
+                        var wantUbol = settings.AdblockEnabled && settings.UBlockOriginEnabled;
+                        if (_uBlockOriginExtension.IsEnabled != wantUbol)
+                        {
+                            await _uBlockOriginExtension.EnableAsync(wantUbol);
+                        }
+                        AppLogger.Info($"Loaded uBlock Origin extension: {_uBlockOriginExtension.Name} (Id={_uBlockOriginExtension.Id}, Enabled={_uBlockOriginExtension.IsEnabled})");
+                    }
+                }
                 continue;
             }
 
@@ -475,6 +548,18 @@ public sealed class WebView2HostService
             else if (string.Equals(type, "videoEnded", StringComparison.Ordinal))
             {
                 VideoEndedReceived?.Invoke(this, EventArgs.Empty);
+            }
+            else if (string.Equals(type, "hotkey", StringComparison.Ordinal) &&
+                     root.TryGetProperty("key", out var keyProp) &&
+                     keyProp.ValueKind == JsonValueKind.String)
+            {
+                var key = keyProp.GetString();
+                if (!string.IsNullOrEmpty(key))
+                {
+                    var hadDomFs = root.TryGetProperty("hadDomFullscreen", out var fsProp) &&
+                                   fsProp.ValueKind == JsonValueKind.True;
+                    HotkeyReceived?.Invoke(this, new HostHotkeyMessage(key, hadDomFs));
+                }
             }
         }
         catch

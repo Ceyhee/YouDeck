@@ -26,6 +26,7 @@ public sealed class SettingsStoreTests : IDisposable
         var settings = new AppSettings();
 
         Assert.True(settings.AdblockEnabled);
+        Assert.True(settings.UBlockOriginEnabled);
         Assert.True(settings.AntiLagEnabled);
         Assert.Equal(VideoCodecMode.BalancedVp9, settings.CodecMode);
         Assert.Equal("vp9", settings.EffectiveCodecModeString);
@@ -81,6 +82,7 @@ public sealed class SettingsStoreTests : IDisposable
         var settings = SettingsStore.Load(path);
 
         Assert.True(settings.AdblockEnabled);
+        Assert.True(settings.UBlockOriginEnabled);
         Assert.True(settings.AntiLagEnabled);
         Assert.Equal(VideoCodecMode.BalancedVp9, settings.CodecMode);
         Assert.False(settings.HideShorts);
@@ -93,6 +95,7 @@ public sealed class SettingsStoreTests : IDisposable
         var original = new AppSettings
         {
             AdblockEnabled = false,
+            UBlockOriginEnabled = false,
             AntiLagEnabled = true,
             CodecMode = VideoCodecMode.BestAuto,
             DisableVisualBloat = true,
@@ -121,6 +124,7 @@ public sealed class SettingsStoreTests : IDisposable
         var loaded = SettingsStore.Load(path);
 
         Assert.False(loaded.AdblockEnabled);
+        Assert.False(loaded.UBlockOriginEnabled);
         Assert.True(loaded.AntiLagEnabled);
         Assert.Equal(VideoCodecMode.BestAuto, loaded.CodecMode);
         Assert.True(loaded.DisableVisualBloat);
@@ -167,6 +171,7 @@ public sealed class SettingsStoreTests : IDisposable
         var loaded = SettingsStore.Load(path);
 
         Assert.Equal(VideoCodecMode.BalancedVp9, loaded.CodecMode);
+        Assert.True(loaded.UBlockOriginEnabled);
         Assert.True(loaded.ContentFilters.HideShorts);
         Assert.True(loaded.ContentFilters.FocusMode);
         Assert.True(loaded.SponsorBlock.Enabled);

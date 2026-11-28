@@ -273,3 +273,23 @@ test("shouldTriggerVideoEnded requires main watch video and ignores ad-showing o
   assert.equal(core.shouldTriggerVideoEnded(true, false, "dQw4w9WgXcQ", false), false);
   assert.equal(core.shouldTriggerVideoEnded(false, false, "dQw4w9WgXcQ", false), false);
 });
+
+test("classifyHostHotkey identifies F11, Escape, and Ctrl+Shift+T without hijacking player keys", () => {
+  assert.equal(core.classifyHostHotkey("F11", "F11", false, false, false), "F11");
+  assert.equal(core.classifyHostHotkey("F11", "F11", false, true, false), "F11");
+  assert.equal(core.classifyHostHotkey("F11", "F11", true, false, false), null);
+  assert.equal(core.classifyHostHotkey("F11", "F11", false, false, true), null);
+
+  assert.equal(core.classifyHostHotkey("Escape", "Escape", false, false, false), "Escape");
+  assert.equal(core.classifyHostHotkey("Escape", "Escape", true, false, false), null);
+  assert.equal(core.classifyHostHotkey("Escape", "Escape", false, true, false), null);
+
+  assert.equal(core.classifyHostHotkey("T", "KeyT", true, true, false), "CtrlShiftT");
+  assert.equal(core.classifyHostHotkey("t", "KeyT", true, true, false), "CtrlShiftT");
+  assert.equal(core.classifyHostHotkey("T", "KeyT", true, true, true), null);
+  assert.equal(core.classifyHostHotkey("t", "KeyT", true, false, false), null);
+
+  assert.equal(core.classifyHostHotkey("f", "KeyF", false, false, false), null);
+  assert.equal(core.classifyHostHotkey(" ", "Space", false, false, false), null);
+  assert.equal(core.classifyHostHotkey("k", "KeyK", false, false, false), null);
+});

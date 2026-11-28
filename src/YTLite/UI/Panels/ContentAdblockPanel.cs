@@ -11,12 +11,18 @@ public sealed class ContentAdblockPanel : FlowLayoutPanel
     private readonly AppSettings _settings;
     private readonly Action _onSettingsChanged;
     private readonly Label _statsLabel;
+    private readonly Label _uBlockStatusLabel;
+    private readonly VectorIconButton _btnOpenUBlock;
     private readonly FlowLayoutPanel _termsList;
     private readonly TextBox _termInput;
     private readonly TextBox _customCssBox;
     private readonly ToggleSwitch _adblockToggle;
+    private readonly ToggleSwitch _uBlockToggle;
 
-    public ContentAdblockPanel(AppSettings settings, Action onSettingsChanged)
+    public ContentAdblockPanel(
+        AppSettings settings,
+        Action onSettingsChanged,
+        Action onOpenUBlockDashboard)
     {
         _settings = settings;
         _onSettingsChanged = onSettingsChanged;
@@ -36,6 +42,35 @@ public sealed class ContentAdblockPanel : FlowLayoutPanel
             v => { _settings.AdblockEnabled = v; _onSettingsChanged(); });
         _adblockToggle = adToggle;
         Controls.Add(adRow);
+
+        var (ubolRow, ubolToggle) = PanelLayoutHelper.CreateToggleRow(
+            this,
+            "uBlock Origin Lite (MV3)",
+            "Blokir iklan & tracker pakai filter resmi uBlock Origin",
+            _settings.UBlockOriginEnabled,
+            Theme.AccentGreen,
+            v => { _settings.UBlockOriginEnabled = v; _onSettingsChanged(); });
+        _uBlockToggle = ubolToggle;
+        Controls.Add(ubolRow);
+
+        _uBlockStatusLabel = new Label
+        {
+            Text = "uBlock Origin Lite • Memuat...",
+            AutoSize = false,
+            Size = LogicalToDeviceUnits(new Size(306, 24)),
+            TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = Theme.TextSecondary,
+            Font = Theme.MonoFont(7.75f),
+            BackColor = Theme.SurfaceBg,
+            Padding = PanelLayoutHelper.ScalePadding(this, 8, 0, 8, 0),
+            Margin = PanelLayoutHelper.ScalePadding(this, 0, 2, 0, 4)
+        };
+        Controls.Add(_uBlockStatusLabel);
+
+        _btnOpenUBlock = PanelLayoutHelper.CreateButton(this, "Buka Dashboard uBlock Origin", VectorIcon.Shield, 306, 28);
+        _btnOpenUBlock.Enabled = false;
+        _btnOpenUBlock.Click += (_, _) => onOpenUBlockDashboard();
+        Controls.Add(_btnOpenUBlock);
 
         _statsLabel = new Label
         {
@@ -148,6 +183,30 @@ public sealed class ContentAdblockPanel : FlowLayoutPanel
     public void SyncAdblockToggle()
     {
         _adblockToggle.SetCheckedSilent(_settings.AdblockEnabled);
+        _uBlockToggle.SetCheckedSilent(_settings.UBlockOriginEnabled);
+    }
+
+    public void UpdateUBlockStatus(bool loaded, bool enabled, string? name)
+    {
+        var labelName = string.IsNullOrWhiteSpace(name) ? "uBlock Origin Lite" : name;
+        if (!loaded)
+        {
+            _uBlockStatusLabel.Text = $"{labelName} • Belum dimuat";
+            _uBlockStatusLabel.ForeColor = Theme.AccentAmber;
+            _btnOpenUBlock.Enabled = false;
+        }
+        else if (enabled)
+        {
+            _uBlockStatusLabel.Text = $"{labelName} • Aktif";
+            _uBlockStatusLabel.ForeColor = Theme.AccentGreen;
+            _btnOpenUBlock.Enabled = true;
+        }
+        else
+        {
+            _uBlockStatusLabel.Text = $"{labelName} • Nonaktif";
+            _uBlockStatusLabel.ForeColor = Theme.TextSecondary;
+            _btnOpenUBlock.Enabled = false;
+        }
     }
 
     private void AddSwitch(string title, string? subtitle, bool initial, Action<bool> setter)

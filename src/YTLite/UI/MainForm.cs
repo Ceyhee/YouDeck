@@ -87,7 +87,14 @@ public sealed class MainForm : Form
 
     private int _blockedAdsCount;
     private bool _explicitExit;
-    private bool _isFullscreen;
+    private readonly ChromeRevealOverlayForm _chromeRevealOverlay;
+    private readonly Dictionary<string, long> _lastHotkeyMs = new(StringComparer.Ordinal);
+    private bool _isVideoFullscreen;
+    private bool _isAppFullscreen;
+    private bool IsAnyFullscreen => _isVideoFullscreen || _isAppFullscreen;
+    private bool _transitioningFullscreen;
+    private long _savedFullscreenStyle;
+    private bool _wasTopMostBeforeFullscreen;
     private bool _isZenMode;
     private bool _isMiniPlayer;
     private bool _wasMaximizedBeforeFullscreen;
@@ -222,7 +229,7 @@ public sealed class MainForm : Form
         _pillCodec = CreateTitlePill("VP9", VectorIcon.PlayerTools, 72, "Mode Codec Video (klik untuk ubah)");
         _pillRam = CreateTitlePill("RAM --", VectorIcon.RamTrim, 88, "Klik untuk Hemat RAM tanpa keluar akun");
         _btnMiniPlayer = CreateTitleIconButton(VectorIcon.MiniPlayer, 28, "Mini-Player Always-on-Top (Ctrl+Shift+M)");
-        _btnZen = CreateTitleIconButton(VectorIcon.Zen, 28, "Zen Mode (Ctrl+Shift+T)");
+        _btnZen = CreateTitleIconButton(VectorIcon.Zen, 28, "Mode Zen / Sembunyikan Toolbar (Ctrl+Shift+T • Arahkan mouse ke atas atau tekan Esc)");
 
         _btnWinMin = CreateWindowCaptionButton(VectorIcon.WinMin, false, "Minimize");
         _btnWinMax = CreateWindowCaptionButton(VectorIcon.WinMax, false, "Maximize / Restore");
@@ -340,7 +347,8 @@ public sealed class MainForm : Form
 
         _contentAdblockPanel = new ContentAdblockPanel(
             _settings,
-            onSettingsChanged: () => _ = RunSafeAsync(() => ApplyFullSettingsAsync(reloadIfCodecChanged: false), "ContentFilterChanged"));
+            onSettingsChanged: () => _ = RunSafeAsync(() => ApplyFullSettingsAsync(reloadIfCodecChanged: false), "ContentFilterChanged"),
+            onOpenUBlockDashboard: OpenUBlockDashboard);
 
         _playerToolsPanel = new PlayerToolsPanel(
             _settings,
@@ -434,6 +442,22 @@ public sealed class MainForm : Form
                 });
             }
         };
+        _hostService.HotkeyReceived += (_, hk) =>
+        {
+            if (!IsDisposed && IsHandleCreated)
+            {
+                BeginInvoke(() =>
+                {
+                    if (IsDisposed) return;
+                    _ = HandleGlobalHotkey(hk.Key, hk.HadDomFullscreen);
+                });
+            }
+        };
+
+        _chromeRevealOverlay = new ChromeRevealOverlayForm(
+            onExitMode: ExitFullscreenAndZenModes,
+            onMinimize: MinimizeFromOverlay,
+            onClose: CloseFromOverlay);
 
         _trayIcon = BuildTrayIcon();
 
@@ -473,7 +497,7 @@ public sealed class MainForm : Form
 
     private void UpdateBorderPadding()
     {
-        var wantBorder = WindowState == FormWindowState.Normal && !_isFullscreen;
+        var wantBorder = WindowState == FormWindowState.Normal && !IsAnyFullscreen;
         var target = wantBorder ? ScalePadding(4, 4, 4, 4) : Padding.Empty;
         if (Padding != target)
         {
@@ -484,7 +508,7 @@ public sealed class MainForm : Form
 
     protected override void WndProc(ref Message m)
     {
-        if (NativeWindowHelper.HandleNcCalcSize(Handle, ref m, _isFullscreen))
+        if (NativeWindowHelper.HandleNcCalcSize(Handle, ref m, IsAnyFullscreen))
         {
             return;
         }
@@ -492,7 +516,7 @@ public sealed class MainForm : Form
         if (m.Msg == NativeWindowHelper.WmNcHitTest)
         {
             base.WndProc(ref m);
-            if (!_isFullscreen && m.Result == (IntPtr)1)
+            if (!IsAnyFullscreen && m.Result == (IntPtr)1)
             {
                 var pt = new Point(unchecked((short)(long)m.LParam), unchecked((short)((long)m.LParam >> 16)));
                 var ht = NativeWindowHelper.HitTestResizeBorder(this, pt, LogicalToDeviceUnits(6));
@@ -598,14 +622,14 @@ public sealed class MainForm : Form
     {
         ctrl.MouseDown += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left && e.Clicks == 1 && !_isFullscreen)
+            if (e.Button == MouseButtons.Left && e.Clicks == 1 && !IsAnyFullscreen)
             {
                 NativeWindowHelper.StartWindowDrag(Handle);
             }
         };
         ctrl.MouseDoubleClick += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left && !_isFullscreen && !_isMiniPlayer)
+            if (e.Button == MouseButtons.Left && !IsAnyFullscreen && !_isMiniPlayer)
             {
                 ToggleMaximize();
             }
@@ -774,6 +798,12 @@ public sealed class MainForm : Form
             core.NewWindowRequested += OnCoreNewWindowRequested;
             core.ContainsFullScreenElementChanged += OnContainsFullScreenElementChanged;
 
+            _contentAdblockPanel.UpdateUBlockStatus(
+                _hostService.IsUBlockOriginLoaded,
+                _hostService.IsUBlockOriginEnabled,
+                _hostService.UBlockOriginDisplayName);
+            UpdateStatusIndicators();
+
             core.Navigate(HomeUrl);
 
             _ramTimer.Start();
@@ -864,37 +894,264 @@ public sealed class MainForm : Form
                 return;
             }
 
-            if (core.ContainsFullScreenElement && !_isFullscreen)
+            if (core.ContainsFullScreenElement && !_isVideoFullscreen)
             {
-                _isFullscreen = true;
-                _wasMaximizedBeforeFullscreen = WindowState == FormWindowState.Maximized;
-                _savedBoundsBeforeFullscreen = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-
-                _drawerHost.CloseDrawer();
-                _titleBar.Visible = false;
-                _leftRail.Visible = false;
-
-                if (WindowState == FormWindowState.Maximized)
-                {
-                    WindowState = FormWindowState.Normal;
-                }
-                WindowState = FormWindowState.Maximized;
-                UpdateBorderPadding();
+                EnterTrueFullscreen(isVideo: true);
             }
-            else if (!core.ContainsFullScreenElement && _isFullscreen)
+            else if (!core.ContainsFullScreenElement && _isVideoFullscreen)
             {
-                _isFullscreen = false;
-                WindowState = _wasMaximizedBeforeFullscreen ? FormWindowState.Maximized : FormWindowState.Normal;
-                if (!_wasMaximizedBeforeFullscreen)
-                {
-                    Bounds = _savedBoundsBeforeFullscreen;
-                }
-                _titleBar.Visible = !_isZenMode;
-                _leftRail.Visible = !_isZenMode && !_isMiniPlayer;
-                UpdateBorderPadding();
-                UpdateWindowMaxButtonIcon();
+                ExitTrueFullscreen(exitVideoFlag: true, exitAppFlag: false, requestDomExitFullscreen: false);
             }
         });
+    }
+
+    private void ToggleAppFullscreen()
+    {
+        if (_isMiniPlayer)
+        {
+            return;
+        }
+
+        if (IsAnyFullscreen)
+        {
+            ExitTrueFullscreen(exitVideoFlag: true, exitAppFlag: true, requestDomExitFullscreen: true);
+        }
+        else
+        {
+            EnterTrueFullscreen(isVideo: false);
+        }
+    }
+
+    private void EnterTrueFullscreen(bool isVideo)
+    {
+        if (IsDisposed || _isMiniPlayer)
+        {
+            return;
+        }
+
+        var alreadyAnyFullscreen = IsAnyFullscreen;
+        if (isVideo)
+        {
+            _isVideoFullscreen = true;
+        }
+        else
+        {
+            _isAppFullscreen = true;
+        }
+
+        if (alreadyAnyFullscreen)
+        {
+            return;
+        }
+
+        _wasMaximizedBeforeFullscreen = WindowState == FormWindowState.Maximized;
+        _savedBoundsBeforeFullscreen = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        _wasTopMostBeforeFullscreen = TopMost;
+
+        _drawerHost.CloseDrawer();
+        _titleBar.Visible = false;
+        _leftRail.Visible = false;
+        UpdateBorderPadding();
+
+        _transitioningFullscreen = true;
+        try
+        {
+            if (WindowState != FormWindowState.Normal)
+            {
+                WindowState = FormWindowState.Normal;
+            }
+
+            var monBounds = NativeWindowHelper.GetMonitorBounds(Handle);
+            _savedFullscreenStyle = NativeWindowHelper.EnterBorderlessFullscreen(Handle, monBounds);
+        }
+        finally
+        {
+            _transitioningFullscreen = false;
+        }
+
+        _chromeRevealOverlay.StartMonitoring(this, "Keluar Fullscreen (Esc)", flashNow: true);
+        FocusWebView();
+    }
+
+    private void ExitTrueFullscreen(bool exitVideoFlag, bool exitAppFlag, bool requestDomExitFullscreen)
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        var hadVideoFs = _isVideoFullscreen;
+        if (exitVideoFlag)
+        {
+            _isVideoFullscreen = false;
+        }
+        if (exitAppFlag)
+        {
+            _isAppFullscreen = false;
+        }
+
+        if (requestDomExitFullscreen && hadVideoFs)
+        {
+            _ = RunSafeAsync(() => _hostService.ExecuteCommandAsync("exitFullscreen"), "ExitDomFullscreen");
+        }
+
+        if (IsAnyFullscreen)
+        {
+            return;
+        }
+
+        _transitioningFullscreen = true;
+        try
+        {
+            NativeWindowHelper.ExitBorderlessFullscreen(Handle, _savedFullscreenStyle, _savedBoundsBeforeFullscreen);
+            _savedFullscreenStyle = 0;
+
+            if (_wasMaximizedBeforeFullscreen)
+            {
+                WindowState = FormWindowState.Maximized;
+            }
+            TopMost = _wasTopMostBeforeFullscreen;
+        }
+        finally
+        {
+            _transitioningFullscreen = false;
+        }
+
+        _titleBar.Visible = !_isZenMode;
+        _leftRail.Visible = !_isZenMode && !_isMiniPlayer;
+        _lastNonMinimizedMaximized = WindowState == FormWindowState.Maximized;
+        UpdateBorderPadding();
+        UpdateWindowMaxButtonIcon();
+
+        if (_isZenMode)
+        {
+            _chromeRevealOverlay.StartMonitoring(this, "Tampilkan Toolbar (Esc)", flashNow: true);
+        }
+        else
+        {
+            _chromeRevealOverlay.StopMonitoring();
+        }
+
+        FocusWebView();
+    }
+
+    private void ExitFullscreenAndZenModes()
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        if (IsAnyFullscreen)
+        {
+            ExitTrueFullscreen(exitVideoFlag: true, exitAppFlag: true, requestDomExitFullscreen: true);
+        }
+
+        if (_isZenMode)
+        {
+            _isZenMode = false;
+            _titleBar.Visible = true;
+            _leftRail.Visible = !_isMiniPlayer;
+            _btnZen.IsActive = false;
+            _chromeRevealOverlay.StopMonitoring();
+        }
+
+        FocusWebView();
+    }
+
+    private void MinimizeFromOverlay()
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        if (IsAnyFullscreen)
+        {
+            ExitTrueFullscreen(exitVideoFlag: true, exitAppFlag: true, requestDomExitFullscreen: true);
+        }
+
+        WindowState = FormWindowState.Minimized;
+    }
+
+    private void CloseFromOverlay()
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        if (IsAnyFullscreen)
+        {
+            ExitTrueFullscreen(exitVideoFlag: true, exitAppFlag: true, requestDomExitFullscreen: true);
+        }
+
+        Close();
+    }
+
+    private bool HandleGlobalHotkey(string key, bool hadDomFullscreen)
+    {
+        var nowMs = Environment.TickCount64;
+        if (_lastHotkeyMs.TryGetValue(key, out var prevMs) && nowMs - prevMs < 250)
+        {
+            return !string.Equals(key, "Escape", StringComparison.Ordinal);
+        }
+        _lastHotkeyMs[key] = nowMs;
+
+        switch (key)
+        {
+            case "F11":
+                ToggleAppFullscreen();
+                return true;
+
+            case "CtrlShiftT":
+                ToggleZenMode();
+                FocusWebView();
+                return true;
+
+            case "Escape":
+                if (hadDomFullscreen && !IsAnyFullscreen)
+                {
+                    return true;
+                }
+                if (IsAnyFullscreen)
+                {
+                    ExitTrueFullscreen(exitVideoFlag: true, exitAppFlag: true, requestDomExitFullscreen: true);
+                    return true;
+                }
+                if (_isZenMode)
+                {
+                    ToggleZenMode();
+                    FocusWebView();
+                    return true;
+                }
+                if (_drawerHost.Visible)
+                {
+                    _drawerHost.CloseDrawer();
+                    return true;
+                }
+                return false;
+
+            default:
+                return false;
+        }
+    }
+
+    private void OpenUBlockDashboard()
+    {
+        if (_hostService.Environment is null || string.IsNullOrWhiteSpace(_hostService.UBlockOriginExtensionId))
+        {
+            ShowRamBanner("uBlock belum siap", Theme.AccentAmber);
+            return;
+        }
+
+        var url = $"chrome-extension://{_hostService.UBlockOriginExtensionId}/dashboard.html";
+        var win = new ExtensionPageForm(
+            _hostService.Environment,
+            url,
+            "uBlock Origin Lite - Dashboard",
+            _appIcon);
+        win.Show(this);
     }
 
     private void ScheduleDebouncedSettingsCommit()
@@ -912,13 +1169,24 @@ public sealed class MainForm : Form
         UpdateStatusIndicators();
         SaveSettingsSafe();
         await _hostService.ApplySettingsAsync(_settings, reloadIfCodecChanged, prevCodec);
+        _contentAdblockPanel.UpdateUBlockStatus(
+            _hostService.IsUBlockOriginLoaded,
+            _hostService.IsUBlockOriginEnabled,
+            _hostService.UBlockOriginDisplayName);
+        UpdateStatusIndicators();
     }
 
     private void UpdateStatusIndicators()
     {
-        _pillAdblock.IsActive = _settings.AdblockEnabled;
-        _pillAdblock.Text = _settings.AdblockEnabled ? $"Adblock • {_blockedAdsCount}" : "Adblock OFF";
-        _pillAdblock.StatusDotColor = _settings.AdblockEnabled ? Theme.AccentGreen : null;
+        var anyAdblockActive = _settings.AdblockEnabled;
+        _pillAdblock.IsActive = anyAdblockActive;
+        _pillAdblock.Text = anyAdblockActive ? $"Adblock • {_blockedAdsCount}" : "Adblock OFF";
+        _pillAdblock.StatusDotColor = anyAdblockActive ? Theme.AccentGreen : null;
+        _toolTip.SetToolTip(
+            _pillAdblock,
+            anyAdblockActive && _hostService.IsUBlockOriginEnabled
+                ? "Adblock + uBlock Origin Lite aktif (klik untuk matikan/nyalakan)"
+                : "Aktif/nonaktifkan Adblock");
 
         _pillCodec.Text = _settings.CodecMode switch
         {
@@ -953,7 +1221,7 @@ public sealed class MainForm : Form
 
     private async Task ToggleMiniPlayerAsync()
     {
-        if (_isFullscreen)
+        if (IsAnyFullscreen)
         {
             return;
         }
@@ -1037,7 +1305,7 @@ public sealed class MainForm : Form
 
     private void ToggleZenMode()
     {
-        if (_isFullscreen || _isMiniPlayer)
+        if (IsAnyFullscreen || _isMiniPlayer)
         {
             return;
         }
@@ -1048,11 +1316,13 @@ public sealed class MainForm : Form
             _drawerHost.CloseDrawer();
             _leftRail.Visible = false;
             _titleBar.Visible = false;
+            _chromeRevealOverlay.StartMonitoring(this, "Tampilkan Toolbar (Esc)", flashNow: true);
         }
         else
         {
             _titleBar.Visible = true;
             _leftRail.Visible = true;
+            _chromeRevealOverlay.StopMonitoring();
         }
         _btnZen.IsActive = _isZenMode;
     }
@@ -1294,7 +1564,9 @@ public sealed class MainForm : Form
         new("panel.bm", "Bookmark Timestamp Lokal", "Simpan & buka bookmark video lokal", PaletteItemKind.Command, "panel:bookmarks"),
         new("panel.sleep", "Sleep Timer", "Atur timer pause otomatis atau tutup aplikasi", PaletteItemKind.Command, "panel:sleep-timer"),
         new("panel.sys", "Pengaturan Sistem", "Efek berat, tray, folder, logout", PaletteItemKind.Command, "panel:system-settings"),
-        new("cmd.adblock", "Toggle Adblock", "Aktif/nonaktifkan pemblokir iklan", PaletteItemKind.Command, "cmd:toggle-adblock"),
+        new("cmd.adblock", "Toggle Adblock", "Aktif/nonaktifkan pemblokir iklan & uBlock", PaletteItemKind.Command, "cmd:toggle-adblock"),
+        new("cmd.ublock", "Buka Dashboard uBlock Origin Lite", "Kelola filter & aturan resmi uBlock Origin MV3", PaletteItemKind.Command, "cmd:ublock-dashboard"),
+        new("cmd.fullscreen", "Toggle Fullscreen (Layar Penuh)", "F11 / Esc untuk keluar", PaletteItemKind.Command, "cmd:fullscreen"),
         new("cmd.mini", "Toggle Mini-Player Always-on-Top", "Ctrl+Shift+M", PaletteItemKind.Command, "cmd:mini-player"),
         new("cmd.zen", "Toggle Zen Mode", "Sembunyikan chrome UI (Ctrl+Shift+T)", PaletteItemKind.Command, "cmd:zen-mode"),
         new("cmd.shot", "Screenshot Frame Video PNG", "Ctrl+Shift+S", PaletteItemKind.Command, "cmd:screenshot"),
@@ -1326,6 +1598,12 @@ public sealed class MainForm : Form
                         _contentAdblockPanel.SyncAdblockToggle();
                         _ = RunSafeAsync(() => ApplyFullSettingsAsync(reloadIfCodecChanged: false), "PaletteToggleAdblock");
                         break;
+                    case "cmd:ublock-dashboard":
+                        OpenUBlockDashboard();
+                        break;
+                    case "cmd:fullscreen":
+                        ToggleAppFullscreen();
+                        break;
                     case "cmd:mini-player":
                         _ = RunSafeAsync(ToggleMiniPlayerAsync, "PaletteMiniPlayer");
                         break;
@@ -1345,13 +1623,18 @@ public sealed class MainForm : Form
 
     private void OnFormResize(object? sender, EventArgs e)
     {
+        if (_transitioningFullscreen)
+        {
+            return;
+        }
+
         if (WindowState != FormWindowState.Minimized)
         {
             _lastNonMinimizedMaximized = WindowState == FormWindowState.Maximized;
         }
         UpdateBorderPadding();
         UpdateWindowMaxButtonIcon();
-        if (WindowState == FormWindowState.Minimized && _settings.MinimizeToTray && !_isFullscreen && !_isMiniPlayer)
+        if (WindowState == FormWindowState.Minimized && _settings.MinimizeToTray && !IsAnyFullscreen && !_isMiniPlayer)
         {
             HideToTray();
         }
@@ -1395,7 +1678,17 @@ public sealed class MainForm : Form
             return;
         }
 
-        if (_isMiniPlayer)
+        if (IsAnyFullscreen)
+        {
+            _settings.Window = new WindowBounds(
+                _savedBoundsBeforeFullscreen.X,
+                _savedBoundsBeforeFullscreen.Y,
+                _savedBoundsBeforeFullscreen.Width,
+                _savedBoundsBeforeFullscreen.Height,
+                _wasMaximizedBeforeFullscreen);
+            NativeWindowHelper.SetTaskbarFullscreen(Handle, false);
+        }
+        else if (_isMiniPlayer)
         {
             _settings.Window = new WindowBounds(
                 _savedBoundsBeforeMini.X,
@@ -1420,6 +1713,7 @@ public sealed class MainForm : Form
                 WindowState == FormWindowState.Maximized);
         }
 
+        _chromeRevealOverlay.StopMonitoring();
         SaveSettingsSafe();
         SaveBookmarksSafe();
 
@@ -1522,9 +1816,15 @@ public sealed class MainForm : Form
             return true;
         }
 
+        if (keyData == Keys.F11)
+        {
+            _ = HandleGlobalHotkey("F11", hadDomFullscreen: false);
+            return true;
+        }
+
         if (keyData == (Keys.Control | Keys.Shift | Keys.T))
         {
-            ToggleZenMode();
+            _ = HandleGlobalHotkey("CtrlShiftT", hadDomFullscreen: false);
             return true;
         }
 
@@ -1534,17 +1834,10 @@ public sealed class MainForm : Form
             return true;
         }
 
-        if (keyData == Keys.Escape && !_isFullscreen)
+        if (keyData == Keys.Escape)
         {
-            if (_isZenMode)
+            if (HandleGlobalHotkey("Escape", hadDomFullscreen: false))
             {
-                ToggleZenMode();
-                FocusWebView();
-                return true;
-            }
-            if (_drawerHost.Visible)
-            {
-                _drawerHost.CloseDrawer();
                 return true;
             }
         }
@@ -1598,6 +1891,7 @@ public sealed class MainForm : Form
             _sleepUiTimer.Dispose();
             _settingsDebounceTimer.Dispose();
             _trayIcon.Dispose();
+            _chromeRevealOverlay.Dispose();
             _toolTip.Dispose();
             _appIcon.Dispose();
         }

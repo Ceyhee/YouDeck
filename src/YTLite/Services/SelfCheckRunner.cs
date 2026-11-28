@@ -75,7 +75,10 @@ public static class SelfCheckRunner
             var extensions = await core.Profile.GetBrowserExtensionsAsync();
             var adblockExt = extensions.FirstOrDefault(e =>
                 string.Equals(e.Name, "YTLite Adblock", StringComparison.OrdinalIgnoreCase));
+            var uBlockExt = extensions.FirstOrDefault(e =>
+                e.Name.Contains("uBlock Origin", StringComparison.OrdinalIgnoreCase));
             var extensionLoaded = adblockExt is not null && adblockExt.IsEnabled;
+            var uBlockLoaded = uBlockExt is not null && uBlockExt.IsEnabled;
 
             var (youtubeLoaded, youtubeNavStatus) = await NavigateAndWaitAsync(
                 core,
@@ -151,6 +154,7 @@ public static class SelfCheckRunner
 
             var allPassed =
                 extensionLoaded &&
+                uBlockLoaded &&
                 !uaHasWebView2 &&
                 youtubeLoaded &&
                 ytInjected &&
@@ -165,8 +169,12 @@ public static class SelfCheckRunner
             var report = JsonSerializer.Serialize(new
             {
                 ok = allPassed,
+                loadedExtensionCount = extensions.Count,
                 extensionLoaded,
                 extensionName = adblockExt?.Name,
+                uBlockLoaded,
+                uBlockName = uBlockExt?.Name,
+                uBlockId = uBlockExt?.Id,
                 uaHasWebView2,
                 youtubeLoaded,
                 youtubeNavStatus,

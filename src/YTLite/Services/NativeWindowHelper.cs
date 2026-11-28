@@ -12,7 +12,26 @@ public static class NativeWindowHelper
     private const int DwmwaUseImmersiveDarkModeFallback = 19;
     private const int DwmwaWindowCornerPreference = 33;
     private const int DwmwaBorderColor = 34;
+    private const int DwmwcpDoNotRound = 1;
     private const int DwmwcpRound = 2;
+
+    private const int GwlStyle = -16;
+    private const long WsCaption = 0x00C00000L;
+    private const long WsThickFrame = 0x00040000L;
+    private const long WsSysMenu = 0x00080000L;
+    private const long WsMinimizeBox = 0x00020000L;
+    private const long WsMaximizeBox = 0x00010000L;
+    private const long FullscreenStrippedStyles = WsCaption | WsThickFrame | WsSysMenu | WsMinimizeBox | WsMaximizeBox;
+
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpFrameChanged = 0x0020;
+    private const uint SwpShowWindow = 0x0040;
+    private const uint SwpNoOwnerZOrder = 0x0200;
+
+    public const int WsExNoActivate = 0x08000000;
+    public const int WsExToolWindow = 0x00000080;
+
+    private static readonly Guid TaskbarListClsid = new("56FDF344-FD6D-11D0-958A-006097C9A090");
 
     private const int SwRestore = 9;
     private const int SwShow = 5;
@@ -91,6 +110,45 @@ public static class NativeWindowHelper
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetMonitorInfoW(IntPtr hMonitor, ref MonitorInfo lpmi);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
+    private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
+    private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+    private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)]
+    private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(
+        IntPtr hWnd,
+        IntPtr hWndInsertAfter,
+        int x,
+        int y,
+        int cx,
+        int cy,
+        uint uFlags);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [ComImport]
+    [Guid("602D4995-B13A-429B-A66E-1935E4F44317")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface ITaskbarList2
+    {
+        [PreserveSig] int HrInit();
+        [PreserveSig] int AddTab(IntPtr hwnd);
+        [PreserveSig] int DeleteTab(IntPtr hwnd);
+        [PreserveSig] int ActivateTab(IntPtr hwnd);
+        [PreserveSig] int SetActiveAlt(IntPtr hwnd);
+        [PreserveSig] int MarkFullscreenWindow(IntPtr hwnd, [MarshalAs(UnmanagedType.Bool)] bool fFullscreen);
+    }
 
     public static void ApplyDarkTitleBar(IntPtr hwnd) => ApplyWindows11Chrome(hwnd);
 
@@ -189,5 +247,149 @@ public static class NativeWindowHelper
 
         _ = ShowWindow(hwnd, IsIconic(hwnd) ? SwRestore : SwShow);
         _ = SetForegroundWindow(hwnd);
+    }
+
+    public static Rectangle GetMonitorBounds(IntPtr hwnd)
+    {
+        if (hwnd != IntPtr.Zero)
+        {
+            var hMon = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+            if (hMon != IntPtr.Zero)
+            {
+                var info = new MonitorInfo { CbSize = Marshal.SizeOf<MonitorInfo>() };
+                if (GetMonitorInfoW(hMon, ref info))
+                {
+                    return new Rectangle(
+                        info.RcMonitor.Left,
+                        info.RcMonitor.Top,
+                        info.RcMonitor.Right - info.RcMonitor.Left,
+                        info.RcMonitor.Bottom - info.RcMonitor.Top);
+                }
+            }
+        }
+
+        return Screen.FromHandle(hwnd).Bounds;
+    }
+
+    public static void SetTaskbarFullscreen(IntPtr hwnd, bool isFullscreen)
+    {
+        if (hwnd == IntPtr.Zero)
+        {
+            return;
+        }
+
+        object? comObj = null;
+        try
+        {
+            var type = Type.GetTypeFromCLSID(TaskbarListClsid);
+            if (type is null)
+            {
+                return;
+            }
+
+            comObj = Activator.CreateInstance(type);
+            if (comObj is ITaskbarList2 taskbar)
+            {
+                _ = taskbar.HrInit();
+                _ = taskbar.MarkFullscreenWindow(hwnd, isFullscreen);
+            }
+        }
+        catch
+        {
+            // Ignore shell COM errors when Explorer is restarting.
+        }
+        finally
+        {
+            if (comObj is not null && Marshal.IsComObject(comObj))
+            {
+                Marshal.ReleaseComObject(comObj);
+            }
+        }
+    }
+
+    public static long EnterBorderlessFullscreen(IntPtr hwnd, Rectangle monitorBounds)
+    {
+        if (hwnd == IntPtr.Zero)
+        {
+            return 0;
+        }
+
+        var originalStyle = GetWindowStyle(hwnd);
+        SetWindowStyle(hwnd, originalStyle & ~FullscreenStrippedStyles);
+
+        int roundPref = DwmwcpDoNotRound;
+        _ = DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref roundPref, sizeof(int));
+
+        _ = SetWindowPos(
+            hwnd,
+            IntPtr.Zero,
+            monitorBounds.Left,
+            monitorBounds.Top,
+            monitorBounds.Width,
+            monitorBounds.Height,
+            SwpNoOwnerZOrder | SwpFrameChanged | SwpShowWindow);
+
+        SetTaskbarFullscreen(hwnd, true);
+        return originalStyle;
+    }
+
+    public static void ExitBorderlessFullscreen(IntPtr hwnd, long originalStyle, Rectangle restoreBounds)
+    {
+        if (hwnd == IntPtr.Zero)
+        {
+            return;
+        }
+
+        SetTaskbarFullscreen(hwnd, false);
+
+        if (originalStyle != 0)
+        {
+            SetWindowStyle(hwnd, originalStyle);
+        }
+
+        int roundPref = DwmwcpRound;
+        _ = DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref roundPref, sizeof(int));
+
+        _ = SetWindowPos(
+            hwnd,
+            IntPtr.Zero,
+            restoreBounds.Left,
+            restoreBounds.Top,
+            restoreBounds.Width,
+            restoreBounds.Height,
+            SwpNoZOrder | SwpNoOwnerZOrder | SwpFrameChanged);
+    }
+
+    public static bool IsForegroundWindowAnyOf(params IntPtr[] handles)
+    {
+        var fg = GetForegroundWindow();
+        if (fg == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        foreach (var h in handles)
+        {
+            if (h != IntPtr.Zero && h == fg)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static long GetWindowStyle(IntPtr hwnd) =>
+        IntPtr.Size == 8 ? GetWindowLongPtr64(hwnd, GwlStyle).ToInt64() : GetWindowLong32(hwnd, GwlStyle);
+
+    private static void SetWindowStyle(IntPtr hwnd, long style)
+    {
+        if (IntPtr.Size == 8)
+        {
+            _ = SetWindowLongPtr64(hwnd, GwlStyle, new IntPtr(style));
+        }
+        else
+        {
+            _ = SetWindowLong32(hwnd, GwlStyle, unchecked((int)style));
+        }
     }
 }

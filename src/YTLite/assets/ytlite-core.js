@@ -387,6 +387,19 @@
     return Boolean(activeVideoId) && Boolean(hasMainVideo) && Boolean(isTargetMainVideo) && !isAdShowing;
   }
 
+  function classifyHostHotkey(key, code, ctrlKey, shiftKey, altKey) {
+    if (key === "F11" && !ctrlKey && !altKey) {
+      return "F11";
+    }
+    if (key === "Escape" && !ctrlKey && !shiftKey && !altKey) {
+      return "Escape";
+    }
+    if (ctrlKey && shiftKey && !altKey && (code === "KeyT" || key === "T" || key === "t")) {
+      return "CtrlShiftT";
+    }
+    return null;
+  }
+
   const api = {
     isYouTubeAppHostname,
     shouldAllowMediaType,
@@ -399,7 +412,8 @@
     pickPreferredQuality,
     clampPlaybackSpeed,
     isValidAbLoop,
-    shouldTriggerVideoEnded
+    shouldTriggerVideoEnded,
+    classifyHostHotkey
   };
 
   globalScope.__YTLITE_CORE__ = api;

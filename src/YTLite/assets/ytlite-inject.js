@@ -999,6 +999,13 @@
       }
       return false;
     },
+    exitFullscreen() {
+      if (document.fullscreenElement && typeof document.exitFullscreen === "function") {
+        document.exitFullscreen().catch(() => {});
+        return true;
+      }
+      return false;
+    },
     captureFramePng() {
       const video = getMainVideoElement();
       if (!video || !video.videoWidth || !video.videoHeight) {
@@ -1019,6 +1026,27 @@
       }
     }
   };
+
+  window.addEventListener(
+    "keydown",
+    function (ev) {
+      const hk = core.classifyHostHotkey(ev.key, ev.code, ev.ctrlKey, ev.shiftKey, ev.altKey);
+      if (!hk) {
+        return;
+      }
+
+      if (hk === "F11" || hk === "CtrlShiftT") {
+        ev.preventDefault();
+      }
+
+      postToHost({
+        type: "hotkey",
+        key: hk,
+        hadDomFullscreen: Boolean(document.fullscreenElement)
+      });
+    },
+    true
+  );
 
   window.__YTLITE_APPLY_VIDEO_FILTERS__ = function (vf) {
     if (vf && typeof vf === "object") {

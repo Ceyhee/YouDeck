@@ -1,0 +1,61 @@
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+namespace YTLite.Services;
+
+/// <summary>
+/// Generates a lightweight in-memory application icon without requiring external .ico asset files.
+/// </summary>
+public static class IconFactory
+{
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyIcon(IntPtr hIcon);
+
+    public static Icon CreateAppIcon()
+    {
+        using var bitmap = new Bitmap(32, 32, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bitmap))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Color.Transparent);
+
+            using var bgBrush = new SolidBrush(Color.FromArgb(220, 32, 32));
+            using var path = CreateRoundedRect(new Rectangle(2, 5, 28, 22), 6);
+            g.FillPath(bgBrush, path);
+
+            var playTriangle = new[]
+            {
+                new Point(13, 11),
+                new Point(13, 21),
+                new Point(22, 16)
+            };
+            using var whiteBrush = new SolidBrush(Color.White);
+            g.FillPolygon(whiteBrush, playTriangle);
+        }
+
+        var hIcon = bitmap.GetHicon();
+        try
+        {
+            using var rawIcon = Icon.FromHandle(hIcon);
+            return (Icon)rawIcon.Clone();
+        }
+        finally
+        {
+            DestroyIcon(hIcon);
+        }
+    }
+
+    private static GraphicsPath CreateRoundedRect(Rectangle bounds, int radius)
+    {
+        var diameter = radius * 2;
+        var path = new GraphicsPath();
+        path.AddArc(bounds.X, bounds.Y, diameter, diameter, 180, 90);
+        path.AddArc(bounds.Right - diameter, bounds.Y, diameter, diameter, 270, 90);
+        path.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0, 90);
+        path.AddArc(bounds.X, bounds.Bottom - diameter, diameter, diameter, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+}

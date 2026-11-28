@@ -1,0 +1,288 @@
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using YTLite.Core.Extensions;
+using YTLite.Core.Navigation;
+using YTLite.Core.Scripts;
+using YTLite.Core.Settings;
+
+namespace YTLite.Services;
+
+/// <summary>
+/// Manages WebView2 environment creation, clean Edge UA/CDP masking, MV3 extension lifecycle,
+/// script injection, RAM trimming, and tray suspension.
+/// </summary>
+public sealed class WebView2HostService
+{
+    private readonly WebView2 _webView;
+    private readonly string _baseDirectory;
+    private readonly string _userDataFolder;
+    private CoreWebView2Environment? _environment;
+    private CoreWebView2BrowserExtension? _builtInAdblockExtension;
+    private NormalizedUserAgent? _normalizedUserAgent;
+    private string? _currentScriptId;
+    private string _coreJs = string.Empty;
+    private string _injectJs = string.Empty;
+
+    public WebView2HostService(WebView2 webView, string? baseDirectoryOverride = null, string? userDataFolderOverride = null)
+    {
+        _webView = webView;
+        _baseDirectory = baseDirectoryOverride ?? AppContext.BaseDirectory;
+        _userDataFolder = userDataFolderOverride ?? Path.Combine(_baseDirectory, "Data", "WebView2");
+    }
+
+    public CoreWebView2Environment? Environment => _environment;
+    public CoreWebView2? Core => _webView.CoreWebView2;
+    public int BrowserProcessId => _webView.CoreWebView2 is null ? 0 : unchecked((int)_webView.CoreWebView2.BrowserProcessId);
+    public string? BuiltInAdblockExtensionName => _builtInAdblockExtension?.Name;
+    public bool IsBuiltInAdblockEnabled => _builtInAdblockExtension?.IsEnabled ?? false;
+
+    public event EventHandler<bool>? PlaybackStateChanged;
+
+    public async Task InitializeAsync(AppSettings settings)
+    {
+        Directory.CreateDirectory(_userDataFolder);
+        Directory.CreateDirectory(Path.Combine(_baseDirectory, "extensions", "custom"));
+
+        _coreJs = File.ReadAllText(Path.Combine(_baseDirectory, "assets", "ytlite-core.js"));
+        _injectJs = File.ReadAllText(Path.Combine(_baseDirectory, "assets", "ytlite-inject.js"));
+
+        var options = new CoreWebView2EnvironmentOptions
+        {
+            AreBrowserExtensionsEnabled = true,
+            AdditionalBrowserArguments =
+                "--disable-features=msEdgeSidebarV2,msEdgeShopping,Translate,MediaRouter " +
+                "--disable-component-update --disable-breakpad --no-pings --disable-domain-reliability"
+        };
+
+        _environment = await CoreWebView2Environment.CreateAsync(
+            browserExecutableFolder: null,
+            userDataFolder: _userDataFolder,
+            options: options);
+
+        await _webView.EnsureCoreWebView2Async(_environment);
+
+        var core = _webView.CoreWebView2!;
+        _normalizedUserAgent = UserAgentNormalizer.BuildFromRuntimeVersion(_environment.BrowserVersionString);
+
+        await ConfigureCoreWebViewAsync(core);
+        await SyncExtensionsAsync(core, settings);
+
+        var script = ScriptConfigBuilder.BuildDocumentStartScript(settings, _coreJs, _injectJs);
+        _currentScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
+
+        core.WebMessageReceived += OnWebMessageReceived;
+    }
+
+    public async Task ConfigureCoreWebViewAsync(CoreWebView2 targetCore)
+    {
+        targetCore.Settings.IsStatusBarEnabled = false;
+        targetCore.Settings.AreDefaultContextMenusEnabled = true;
+        targetCore.Settings.IsSwipeNavigationEnabled = false;
+        targetCore.Settings.AreDevToolsEnabled = false;
+
+        if (_normalizedUserAgent is not null)
+        {
+            targetCore.Settings.UserAgent = _normalizedUserAgent.UserAgent;
+            try
+            {
+                await targetCore.CallDevToolsProtocolMethodAsync(
+                    "Emulation.setUserAgentOverride",
+                    _normalizedUserAgent.CdpOverrideJson);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn($"CDP Emulation.setUserAgentOverride warning: {ex.Message}");
+            }
+        }
+    }
+
+    public async Task ApplySettingsAsync(
+        AppSettings settings,
+        bool reloadIfCodecChanged,
+        bool previousEffectiveForceH264)
+    {
+        var core = _webView.CoreWebView2;
+        if (core is null)
+        {
+            return;
+        }
+
+        if (_builtInAdblockExtension is not null &&
+            _builtInAdblockExtension.IsEnabled != settings.AdblockEnabled)
+        {
+            await _builtInAdblockExtension.EnableAsync(settings.AdblockEnabled);
+        }
+
+        if (!string.IsNullOrEmpty(_currentScriptId))
+        {
+            core.RemoveScriptToExecuteOnDocumentCreated(_currentScriptId);
+        }
+
+        var nextScript = ScriptConfigBuilder.BuildDocumentStartScript(settings, _coreJs, _injectJs);
+        _currentScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(nextScript);
+
+        var configJson = ScriptConfigBuilder.BuildConfigJson(settings);
+        await core.ExecuteScriptAsync($"window.__YTLITE_APPLY_CONFIG__?.({configJson});");
+
+        if (reloadIfCodecChanged && previousEffectiveForceH264 != settings.EffectiveForceH264)
+        {
+            core.Reload();
+        }
+    }
+
+    public async Task TrimMemoryAsync()
+    {
+        var core = _webView.CoreWebView2;
+        if (core is null)
+        {
+            return;
+        }
+
+        core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
+        await core.Profile.ClearBrowsingDataAsync(
+            CoreWebView2BrowsingDataKinds.DiskCache |
+            CoreWebView2BrowsingDataKinds.CacheStorage);
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+    }
+
+    public async Task ClearSessionAndLogoutAsync()
+    {
+        var core = _webView.CoreWebView2;
+        if (core is null)
+        {
+            return;
+        }
+
+        await core.Profile.ClearBrowsingDataAsync(
+            CoreWebView2BrowsingDataKinds.Cookies |
+            CoreWebView2BrowsingDataKinds.AllDomStorage |
+            CoreWebView2BrowsingDataKinds.PasswordAutosave |
+            CoreWebView2BrowsingDataKinds.GeneralAutofill |
+            CoreWebView2BrowsingDataKinds.DiskCache |
+            CoreWebView2BrowsingDataKinds.CacheStorage);
+
+        core.Navigate("https://www.youtube.com");
+    }
+
+    public async Task<bool> QueryIsPlayingAsync()
+    {
+        var core = _webView.CoreWebView2;
+        if (core is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            var raw = await core.ExecuteScriptAsync(
+                "Boolean(window.__YTLITE_IS_PLAYING__ && window.__YTLITE_IS_PLAYING__())");
+            return string.Equals(raw?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public async Task<bool> TrySuspendAsync()
+    {
+        var core = _webView.CoreWebView2;
+        if (core is null)
+        {
+            return false;
+        }
+
+        _webView.Visible = false;
+        try
+        {
+            var ok = await core.TrySuspendAsync();
+            if (!ok)
+            {
+                _webView.Visible = true;
+            }
+            return ok;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"TrySuspendAsync failed: {ex.Message}");
+            _webView.Visible = true;
+            return false;
+        }
+    }
+
+    public void Resume()
+    {
+        var core = _webView.CoreWebView2;
+        _webView.Visible = true;
+        if (core is not null)
+        {
+            core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
+            core.Resume();
+        }
+    }
+
+    private async Task SyncExtensionsAsync(CoreWebView2 core, AppSettings settings)
+    {
+        var discovered = ExtensionDiscovery.Discover(_baseDirectory);
+        var installed = await core.Profile.GetBrowserExtensionsAsync();
+
+        foreach (var item in discovered)
+        {
+            if (item.IsBuiltIn)
+            {
+                foreach (var existing in installed.Where(e =>
+                    string.Equals(e.Name, item.Name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    await existing.RemoveAsync();
+                }
+
+                _builtInAdblockExtension = await core.Profile.AddBrowserExtensionAsync(item.DirectoryPath);
+                if (_builtInAdblockExtension.IsEnabled != settings.AdblockEnabled)
+                {
+                    await _builtInAdblockExtension.EnableAsync(settings.AdblockEnabled);
+                }
+                AppLogger.Info($"Loaded built-in extension: {_builtInAdblockExtension.Name} (Enabled={_builtInAdblockExtension.IsEnabled})");
+                continue;
+            }
+
+            if (installed.Any(e => string.Equals(e.Name, item.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            try
+            {
+                var customExt = await core.Profile.AddBrowserExtensionAsync(item.DirectoryPath);
+                AppLogger.Info($"Loaded custom extension: {customExt.Name}");
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn($"Skipped custom extension at '{item.DirectoryPath}': {ex.Message}");
+            }
+        }
+    }
+
+    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(e.WebMessageAsJson);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("type", out var typeProp) &&
+                string.Equals(typeProp.GetString(), "playback", StringComparison.Ordinal) &&
+                root.TryGetProperty("playing", out var playingProp) &&
+                (playingProp.ValueKind is JsonValueKind.True or JsonValueKind.False))
+            {
+                PlaybackStateChanged?.Invoke(this, playingProp.GetBoolean());
+            }
+        }
+        catch
+        {
+            // Ignore malformed messages from page scripts.
+        }
+    }
+}

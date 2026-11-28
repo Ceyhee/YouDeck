@@ -1,0 +1,236 @@
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using YTLite.Core.Settings;
+
+namespace YTLite.Services;
+
+/// <summary>
+/// Headless/off-screen live WebView2 verification invoked via `YTLite.exe --self-check`.
+/// Verifies MV3 extension loading, clean Edge UA/CDP override, YouTube injection & H.264 forcing,
+/// and Google Sign-In reachability without "browser or app may not be secure" rejection.
+/// </summary>
+public static class SelfCheckRunner
+{
+    public static int Run(string? logPath)
+    {
+        var exitCode = 1;
+        using var hostForm = new Form
+        {
+            ShowInTaskbar = false,
+            FormBorderStyle = FormBorderStyle.None,
+            StartPosition = FormStartPosition.Manual,
+            Location = new Point(-20000, -20000),
+            Size = new Size(1024, 768),
+            Opacity = 0
+        };
+
+        var webView = new WebView2 { Dock = DockStyle.Fill };
+        hostForm.Controls.Add(webView);
+
+        hostForm.Shown += async (_, _) =>
+        {
+            try
+            {
+                exitCode = await ExecuteChecksAsync(webView, logPath);
+            }
+            catch (Exception ex)
+            {
+                WriteLog(logPath, JsonSerializer.Serialize(new { ok = false, error = ex.ToString() }));
+                exitCode = 1;
+            }
+            finally
+            {
+                hostForm.Close();
+            }
+        };
+
+        Application.Run(hostForm);
+        return exitCode;
+    }
+
+    private static async Task<int> ExecuteChecksAsync(WebView2 webView, string? logPath)
+    {
+        var tempUserData = Path.Combine(Path.GetTempPath(), $"YTLite_SelfCheck_{Guid.NewGuid():N}");
+        var host = new WebView2HostService(webView, userDataFolderOverride: tempUserData);
+        var browserPid = 0;
+
+        try
+        {
+            await host.InitializeAsync(new AppSettings());
+            browserPid = host.BrowserProcessId;
+            var core = host.Core ?? throw new InvalidOperationException("CoreWebView2 was null after initialization.");
+
+            var extensions = await core.Profile.GetBrowserExtensionsAsync();
+            var adblockExt = extensions.FirstOrDefault(e =>
+                string.Equals(e.Name, "YTLite Adblock", StringComparison.OrdinalIgnoreCase));
+            var extensionLoaded = adblockExt is not null && adblockExt.IsEnabled;
+
+            var youtubeLoaded = await NavigateAndWaitAsync(core, "https://www.youtube.com", TimeSpan.FromSeconds(25));
+
+            var ytInjected = false;
+            for (var i = 0; i < 20; i++)
+            {
+                ytInjected = await EvalBoolAsync(core, "Boolean(window.__YTLITE_LOADED__)");
+                if (ytInjected)
+                {
+                    break;
+                }
+                await Task.Delay(250);
+            }
+
+            var vp9Blocked = await EvalBoolAsync(core, "!MediaSource.isTypeSupported('video/webm; codecs=\"vp9\"')");
+            var av1Blocked = await EvalBoolAsync(core, "!MediaSource.isTypeSupported('video/mp4; codecs=\"av01.0.04M.08\"')");
+            var h264Allowed = await EvalBoolAsync(core, "MediaSource.isTypeSupported('video/mp4; codecs=\"avc1.42E01E\"')");
+            var uaHasWebView2 = await EvalBoolAsync(
+                core,
+                "(navigator.userAgentData?.brands || []).some(b => /WebView2/i.test(b.brand)) || /WebView/i.test(navigator.userAgent)");
+
+            var googleAuthLoaded = await NavigateAndWaitAsync(
+                core,
+                "https://accounts.google.com/ServiceLogin?service=youtube",
+                TimeSpan.FromSeconds(25));
+            await Task.Delay(1200);
+
+            var ytInjectedOnAuth = await EvalBoolAsync(core, "Boolean(window.__YTLITE_LOADED__)");
+            var authCheckJson = await core.ExecuteScriptAsync("""
+                (() => {
+                  const text = (document.body && document.body.innerText ? document.body.innerText : "").toLowerCase();
+                  const href = location.href.toLowerCase();
+                  const blocked =
+                    text.includes("browser or app may not be secure") ||
+                    text.includes("browser atau aplikasi ini mungkin tidak aman") ||
+                    text.includes("disallowed_useragent") ||
+                    href.includes("disallowed_useragent");
+                  return {
+                    url: location.href,
+                    title: document.title,
+                    blocked
+                  };
+                })()
+                """);
+
+            using var authDoc = JsonDocument.Parse(authCheckJson);
+            var authRoot = authDoc.RootElement;
+            var googleAuthBlocked = authRoot.GetProperty("blocked").GetBoolean();
+            var finalGoogleAuthUrl = authRoot.GetProperty("url").GetString();
+            var googleAuthTitle = authRoot.GetProperty("title").GetString();
+
+            var allPassed =
+                extensionLoaded &&
+                !uaHasWebView2 &&
+                youtubeLoaded &&
+                ytInjected &&
+                vp9Blocked &&
+                av1Blocked &&
+                h264Allowed &&
+                googleAuthLoaded &&
+                !ytInjectedOnAuth &&
+                !googleAuthBlocked;
+
+            var report = JsonSerializer.Serialize(new
+            {
+                ok = allPassed,
+                extensionLoaded,
+                extensionName = adblockExt?.Name,
+                uaHasWebView2,
+                youtubeLoaded,
+                ytLiteInjectedOnYouTube = ytInjected,
+                vp9Blocked,
+                av1Blocked,
+                h264Allowed,
+                googleAuthLoaded,
+                ytLiteInjectedOnGoogleAuth = ytInjectedOnAuth,
+                googleAuthBlockedBySecurityCheck = googleAuthBlocked,
+                finalGoogleAuthUrl,
+                googleAuthTitle
+            }, new JsonSerializerOptions { WriteIndented = true });
+
+            WriteLog(logPath, report);
+            return allPassed ? 0 : 1;
+        }
+        finally
+        {
+            try
+            {
+                webView.Dispose();
+            }
+            catch
+            {
+                // Ignore dispose errors during cleanup.
+            }
+
+            if (browserPid > 0)
+            {
+                try
+                {
+                    using var proc = System.Diagnostics.Process.GetProcessById(browserPid);
+                    proc.WaitForExit(3000);
+                }
+                catch
+                {
+                    // Process already exited.
+                }
+            }
+
+            for (var attempt = 0; attempt < 15; attempt++)
+            {
+                try
+                {
+                    if (Directory.Exists(tempUserData))
+                    {
+                        Directory.Delete(tempUserData, recursive: true);
+                    }
+                    break;
+                }
+                catch
+                {
+                    await Task.Delay(250);
+                }
+            }
+        }
+    }
+
+    private static async Task<bool> NavigateAndWaitAsync(CoreWebView2 core, string url, TimeSpan timeout)
+    {
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        void Handler(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+        {
+            tcs.TrySetResult(e.IsSuccess);
+        }
+
+        core.NavigationCompleted += Handler;
+        try
+        {
+            core.Navigate(url);
+            var completed = await Task.WhenAny(tcs.Task, Task.Delay(timeout));
+            return completed == tcs.Task && await tcs.Task;
+        }
+        finally
+        {
+            core.NavigationCompleted -= Handler;
+        }
+    }
+
+    private static async Task<bool> EvalBoolAsync(CoreWebView2 core, string expression)
+    {
+        var raw = await core.ExecuteScriptAsync(expression);
+        return string.Equals(raw?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void WriteLog(string? logPath, string content)
+    {
+        if (!string.IsNullOrWhiteSpace(logPath))
+        {
+            var dir = Path.GetDirectoryName(logPath);
+            if (!string.IsNullOrEmpty(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+            File.WriteAllText(logPath, content);
+        }
+
+        Console.WriteLine(content);
+    }
+}

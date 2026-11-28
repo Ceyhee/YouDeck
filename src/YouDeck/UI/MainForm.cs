@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using YouDeck.Core;
 using YouDeck.Core.Bookmarks;
 using YouDeck.Core.Commands;
 using YouDeck.Core.Lifecycle;
@@ -61,6 +62,7 @@ public sealed class MainForm : Form
     private readonly VectorIconButton _railScreenshot;
     private readonly VectorIconButton _railRamTrim;
     private readonly VectorIconButton _railSettings;
+    private readonly VectorIconButton _railAbout;
 
     private readonly DrawerHostPanel _drawerHost;
     private readonly VideoFilterPanel _videoFilterPanel;
@@ -71,6 +73,7 @@ public sealed class MainForm : Form
     private readonly SleepTimerPanel _sleepTimerPanel;
     private readonly AppearanceStudioPanel _appearanceStudioPanel;
     private readonly SystemSettingsPanel _systemSettingsPanel;
+    private readonly AboutPanel _aboutPanel;
     private readonly NowPlayingBar _musicDockBar;
     private readonly ToastNotificationForm _toastOverlay;
 
@@ -115,9 +118,18 @@ public sealed class MainForm : Form
     private bool _lastNonMinimizedMaximized;
     private string? _lastNavigatedVideoId;
     private VideoCodecMode _lastCodecMode;
+    private readonly string? _initialNavigateUrl;
+    private readonly string? _captureShotPath;
+    private System.Windows.Forms.Timer? _captureFailsafeTimer;
+    private bool _captureTriggered;
 
-    public MainForm(EventWaitHandle? activateEvent = null)
+    public MainForm(
+        EventWaitHandle? activateEvent = null,
+        string? initialUrl = null,
+        string? initialPanelId = null,
+        string? captureShotPath = null)
     {
+        _captureShotPath = string.IsNullOrWhiteSpace(captureShotPath) ? null : Path.GetFullPath(captureShotPath);
         _activateEvent = activateEvent;
         var dataDir = Path.Combine(AppContext.BaseDirectory, "Data");
         _settingsPath = Path.Combine(dataDir, "settings.json");
@@ -125,7 +137,20 @@ public sealed class MainForm : Form
         _settings = SettingsStore.Load(_settingsPath);
         _bookmarks = BookmarkStore.Load(_bookmarksPath);
         _lastCodecMode = _settings.CodecMode;
-        _modeCoordinator = new WorkspaceModeCoordinator(_settings.Music.StartupMode);
+
+        var initialMode = _settings.Music.StartupMode;
+        if (!string.IsNullOrWhiteSpace(initialUrl) &&
+            WorkspaceModeCoordinator.TryClassifyUrl(initialUrl) is AppWorkspaceMode parsedMode)
+        {
+            _initialNavigateUrl = initialUrl.Trim();
+            initialMode = parsedMode;
+        }
+        _modeCoordinator = new WorkspaceModeCoordinator(initialMode);
+        if (_initialNavigateUrl is not null)
+        {
+            _modeCoordinator.RecordActualUrl(_initialNavigateUrl);
+        }
+
         Theme.Apply(_settings.Appearance);
         _appIcon = IconFactory.CreateAppIcon();
 
@@ -138,6 +163,13 @@ public sealed class MainForm : Form
         ForeColor = Theme.TextPrimary;
         MinimumSize = LogicalToDeviceUnits(new Size(800, 500));
         ApplySavedWindowBounds();
+        if (_captureShotPath is not null)
+        {
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            WindowState = FormWindowState.Normal;
+            Bounds = new Rectangle(40, 40, LogicalToDeviceUnits(1340), LogicalToDeviceUnits(820));
+        }
 
         // 1. Unified Borderless Titlebar
         _titleBar = new Panel
@@ -189,6 +221,7 @@ public sealed class MainForm : Form
                 Theme.TextPrimary,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         };
+        _toolTip.SetToolTip(_brandBox, $"{AppMetadata.AppName} {AppMetadata.VersionTag} • Dibuat oleh {AppMetadata.AuthorName}");
         AttachWindowDrag(_brandBox);
 
         _btnBack = CreateTitleIconButton(VectorIcon.Back, 28, "Kembali (Alt+Left)");
@@ -333,8 +366,9 @@ public sealed class MainForm : Form
         _railScreenshot = CreateRailButton(VectorIcon.Camera, "Screenshot", "Screenshot Frame PNG (Ctrl+Shift+S)");
         _railRamTrim = CreateRailButton(VectorIcon.RamTrim, "Hemat RAM", "Hemat RAM (Tetap Login)");
         _railSettings = CreateRailButton(VectorIcon.Settings, "Pengaturan", "Pengaturan Sistem & Pintasan");
+        _railAbout = CreateRailButton(VectorIcon.Info, "Tentang", $"Tentang {AppMetadata.AppName} {AppMetadata.VersionTag} & Cek Pembaruan");
 
-        railBottomFlow.Controls.AddRange([_railScreenshot, _railRamTrim, _railSettings]);
+        railBottomFlow.Controls.AddRange([_railScreenshot, _railRamTrim, _railSettings, _railAbout]);
         _leftRail.Controls.Add(railBottomFlow);
         _leftRail.Controls.Add(railTopFlow);
 
@@ -416,7 +450,17 @@ public sealed class MainForm : Form
             onTrimRam: () => _ = RunSafeAsync(TrimRamAsync, "SettingsTrimRam"),
             onOpenScreenshotsFolder: () => OpenFolder(GetScreenshotsDirectory()),
             onOpenExtensionsFolder: () => OpenFolder(Path.Combine(AppContext.BaseDirectory, "Data", "Extensions")),
-            onLogout: () => _ = RunSafeAsync(ConfirmAndLogoutAsync, "Logout"));
+            onLogout: () => _ = RunSafeAsync(ConfirmAndLogoutAsync, "Logout"),
+            onOpenAbout: OpenAboutDrawer);
+
+        _aboutPanel = new AboutPanel(
+            onOpenExternalUrl: OpenExternalUrl,
+            onVersionCopied: () => _toastOverlay.ShowNotice(
+                this,
+                "Info Versi Disalin",
+                AppMetadata.BuildDiagnosticSummary(),
+                Theme.AccentGreen,
+                GetToastBottomOffsetLogical()));
 
         _musicStudioPanel = new MusicStudioPanel(
             _settings.AudioEq,
@@ -458,7 +502,8 @@ public sealed class MainForm : Form
             _bookmarksPanel,
             _sleepTimerPanel,
             _appearanceStudioPanel,
-            _systemSettingsPanel);
+            _systemSettingsPanel,
+            _aboutPanel);
 
         // Dock order back-to-front: _titleBar -> _leftRail -> _musicDockBar -> _drawerHost -> _webView
         Controls.Add(_webView);
@@ -570,6 +615,26 @@ public sealed class MainForm : Form
         UpdateBorderPadding();
         UpdateWindowMaxButtonIcon();
         UpdateStatusIndicators();
+        if (!string.IsNullOrWhiteSpace(initialPanelId))
+        {
+            OpenPanelById(initialPanelId.Trim());
+        }
+        if (_captureShotPath is not null)
+        {
+            _captureFailsafeTimer = new System.Windows.Forms.Timer { Interval = 22_000 };
+            _captureFailsafeTimer.Tick += (_, _) =>
+            {
+                _captureFailsafeTimer?.Stop();
+                if (IsDisposed || _captureTriggered)
+                {
+                    return;
+                }
+
+                _captureTriggered = true;
+                _ = RunSafeAsync(() => CaptureCompositeShowcaseAndExitAsync(_captureShotPath, waitBeforeCaptureMs: 500), "CaptureShowcaseFailsafe");
+            };
+            _captureFailsafeTimer.Start();
+        }
         StartActivationListener();
     }
 
@@ -754,6 +819,9 @@ public sealed class MainForm : Form
         var trimItem = new ToolStripMenuItem("Hemat RAM");
         trimItem.Click += async (_, _) => await RunSafeAsync(TrimRamAsync, "TrayTrimRam");
 
+        var aboutItem = new ToolStripMenuItem($"Tentang {AppMetadata.AppName} ({AppMetadata.VersionTag})");
+        aboutItem.Click += (_, _) => { RestoreFromTrayAndFocus(); OpenAboutDrawer(); };
+
         var exitItem = new ToolStripMenuItem("Keluar");
         exitItem.Click += (_, _) =>
         {
@@ -771,13 +839,14 @@ public sealed class MainForm : Form
             prevItem,
             new ToolStripSeparator(),
             trimItem,
+            aboutItem,
             exitItem
         ]);
 
         var tray = new NotifyIcon
         {
             Icon = _appIcon,
-            Text = "YouDeck",
+            Text = $"{AppMetadata.AppName} {AppMetadata.VersionTag}",
             Visible = true,
             ContextMenuStrip = trayMenu
         };
@@ -839,10 +908,23 @@ public sealed class MainForm : Form
         _railScreenshot.Click += async (_, _) => { await RunSafeAsync(CaptureScreenshotAsync, "RailScreenshot"); FocusWebView(); };
         _railRamTrim.Click += async (_, _) => { await RunSafeAsync(TrimRamAsync, "RailTrimRam"); FocusWebView(); };
         _railSettings.Click += (_, _) => ToggleDrawer("system-settings", "Pengaturan Sistem", _systemSettingsPanel);
+        _railAbout.Click += (_, _) => OpenAboutDrawer();
     }
 
     private void OpenMusicStudioDrawer() =>
         ToggleDrawer("music-studio", "Studio YT Music & 10-Band EQ", _musicStudioPanel);
+
+    private void OpenAboutDrawer() =>
+        ToggleDrawer("about", $"Tentang {AppMetadata.AppName} {AppMetadata.VersionTag}", _aboutPanel);
+
+    private static void OpenExternalUrl(string url)
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+            (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+        {
+            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+        }
+    }
 
     private void ToggleDrawer(string panelId, string title, Control content)
     {
@@ -943,7 +1025,7 @@ public sealed class MainForm : Form
                 }
             };
 
-            core.NavigationCompleted += (_, _) =>
+            core.NavigationCompleted += (_, e) =>
             {
                 if (IsDisposed)
                 {
@@ -960,6 +1042,16 @@ public sealed class MainForm : Form
                 {
                     SyncModeSelectorVisuals();
                 }
+
+                if (_captureShotPath is not null
+                    && !_captureTriggered
+                    && e.IsSuccess
+                    && WorkspaceModeCoordinator.TryClassifyUrl(core.Source) is not null)
+                {
+                    _captureTriggered = true;
+                    _captureFailsafeTimer?.Stop();
+                    _ = RunSafeAsync(() => CaptureCompositeShowcaseAndExitAsync(_captureShotPath, waitBeforeCaptureMs: 3500), "CaptureShowcase");
+                }
             };
 
             core.NewWindowRequested += OnCoreNewWindowRequested;
@@ -971,9 +1063,9 @@ public sealed class MainForm : Form
                 _hostService.UBlockOriginDisplayName);
             UpdateStatusIndicators();
 
-            core.Navigate(ActiveWorkspaceMode == AppWorkspaceMode.YouTubeMusic
+            core.Navigate(_initialNavigateUrl ?? (ActiveWorkspaceMode == AppWorkspaceMode.YouTubeMusic
                 ? _modeCoordinator.LastMusicUrl
-                : _modeCoordinator.LastYouTubeUrl);
+                : _modeCoordinator.LastYouTubeUrl));
 
             _ramTimer.Start();
             _idleTimer.Start();
@@ -1418,6 +1510,7 @@ public sealed class MainForm : Form
             ? Theme.AccentRed
             : null;
         _railSettings.IsActive = activeId == "system-settings";
+        _railAbout.IsActive = activeId == "about";
     }
 
     private void RequestWorkspaceModeSwitch(AppWorkspaceMode targetMode)
@@ -2025,6 +2118,7 @@ public sealed class MainForm : Form
         items.Add(new("panel.ap", "Tema, Warna, Font & Layout", "Ubah tema preset/kustom, font, posisi panel & layout", PaletteItemKind.Command, "panel:appearance-studio"));
         items.Add(new("panel.sleep", "Sleep Timer", "Atur timer pause otomatis atau tutup aplikasi", PaletteItemKind.Command, "panel:sleep-timer"));
         items.Add(new("panel.sys", "Pengaturan Sistem", "Efek berat, tray, folder, logout", PaletteItemKind.Command, "panel:system-settings"));
+        items.Add(new("panel.about", $"Tentang {AppMetadata.AppName} ({AppMetadata.VersionTag}) & Cek Update", $"Info pembuat ({AppMetadata.AuthorName}), versi & GitHub Releases", PaletteItemKind.Command, "panel:about"));
         items.Add(new("cmd.adblock", "Toggle Adblock", "Aktif/nonaktifkan pemblokir iklan & uBlock", PaletteItemKind.Command, "cmd:toggle-adblock"));
         items.Add(new("cmd.ublock", "Buka Dashboard uBlock Origin Lite", "Kelola filter & aturan resmi uBlock Origin MV3", PaletteItemKind.Command, "cmd:ublock-dashboard"));
         items.Add(new("cmd.fullscreen", "Toggle Fullscreen (Layar Penuh)", "F11 / Esc untuk keluar", PaletteItemKind.Command, "cmd:fullscreen"));
@@ -2050,14 +2144,9 @@ public sealed class MainForm : Form
                 {
                     case "cmd:mode-youtube": RequestWorkspaceModeSwitch(AppWorkspaceMode.YouTube); break;
                     case "cmd:mode-music": RequestWorkspaceModeSwitch(AppWorkspaceMode.YouTubeMusic); break;
-                    case "panel:appearance-studio": ToggleDrawer("appearance-studio", "Tema, Warna, Font & Layout", _appearanceStudioPanel); break;
-                    case "panel:music-studio": OpenMusicStudioDrawer(); break;
-                    case "panel:video-filters": ToggleDrawer("video-filters", "Studio Filter Gambar Video", _videoFilterPanel); break;
-                    case "panel:content-adblock": ToggleDrawer("content-adblock", "Filter Konten & Adblock", _contentAdblockPanel); break;
-                    case "panel:player-tools": ToggleDrawer("player-tools", "Pemutar, Codec & Audio", _playerToolsPanel); break;
-                    case "panel:bookmarks": ToggleDrawer("bookmarks", "Bookmark Timestamp Lokal", _bookmarksPanel); break;
-                    case "panel:sleep-timer": ToggleDrawer("sleep-timer", "Sleep Timer", _sleepTimerPanel); break;
-                    case "panel:system-settings": ToggleDrawer("system-settings", "Pengaturan Sistem", _systemSettingsPanel); break;
+                    case var p when p.StartsWith("panel:", StringComparison.Ordinal):
+                        OpenPanelById(p["panel:".Length..]);
+                        break;
                     case "cmd:music-play": _ = RunSafeAsync(() => _hostService.ExecuteCommandAsync("musicTogglePlay"), "PaletteMusicPlay"); break;
                     case "cmd:music-next": _ = RunSafeAsync(() => _hostService.ExecuteCommandAsync("musicNext"), "PaletteMusicNext"); break;
                     case "cmd:music-lyrics": _ = RunSafeAsync(() => _hostService.ExecuteCommandAsync("musicOpenLyricsTab"), "PaletteMusicLyrics"); break;
@@ -2085,6 +2174,43 @@ public sealed class MainForm : Form
                         _ = RunSafeAsync(TrimRamAsync, "PaletteTrimRam");
                         break;
                 }
+                break;
+        }
+    }
+
+    private void OpenPanelById(string panelId)
+    {
+        switch (panelId)
+        {
+            case "appearance-studio":
+                ToggleDrawer("appearance-studio", "Tema, Warna, Font & Layout", _appearanceStudioPanel);
+                break;
+            case "music-studio":
+                OpenMusicStudioDrawer();
+                break;
+            case "video-filters":
+                ToggleDrawer("video-filters", "Studio Filter Gambar Video", _videoFilterPanel);
+                break;
+            case "content-adblock":
+                ToggleDrawer(
+                    "content-adblock",
+                    ActiveWorkspaceMode == AppWorkspaceMode.YouTubeMusic ? "Adblock & uBlock Origin Lite" : "Filter Konten & Adblock",
+                    _contentAdblockPanel);
+                break;
+            case "player-tools":
+                ToggleDrawer("player-tools", "Pemutar, Codec & Audio", _playerToolsPanel);
+                break;
+            case "bookmarks":
+                ToggleDrawer("bookmarks", "Bookmark Timestamp Lokal", _bookmarksPanel);
+                break;
+            case "sleep-timer":
+                ToggleDrawer("sleep-timer", "Sleep Timer", _sleepTimerPanel);
+                break;
+            case "system-settings":
+                ToggleDrawer("system-settings", "Pengaturan Sistem", _systemSettingsPanel);
+                break;
+            case "about":
+                OpenAboutDrawer();
                 break;
         }
     }
@@ -2372,6 +2498,82 @@ public sealed class MainForm : Form
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
+    private async Task CaptureCompositeShowcaseAndExitAsync(string outputPath, int waitBeforeCaptureMs)
+    {
+        try
+        {
+            if (waitBeforeCaptureMs > 0)
+            {
+                await Task.Delay(waitBeforeCaptureMs);
+            }
+
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            PerformLayout();
+            Refresh();
+
+            var width = Math.Max(1, ClientSize.Width);
+            var height = Math.Max(1, ClientSize.Height);
+            using var composite = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using var g = Graphics.FromImage(composite);
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+            g.Clear(Theme.CanvasBg);
+
+            if (_webView.CoreWebView2 is not null
+                && _webView.Visible
+                && _webView.Width > 0
+                && _webView.Height > 0)
+            {
+                using var webStream = new MemoryStream();
+                await _webView.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, webStream);
+                if (IsDisposed)
+                {
+                    return;
+                }
+
+                if (webStream.Length > 0)
+                {
+                    webStream.Position = 0;
+                    using var webBitmap = new Bitmap(webStream);
+                    g.DrawImage(webBitmap, _webView.Bounds);
+                }
+            }
+
+            Control[] chromePanels = [_drawerHost, _musicDockBar, _leftRail, _titleBar];
+            foreach (var panel in chromePanels)
+            {
+                if (!panel.IsDisposed && panel.Visible && panel.Width > 0 && panel.Height > 0)
+                {
+                    using var panelBmp = new Bitmap(panel.Width, panel.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                    panel.DrawToBitmap(panelBmp, new Rectangle(0, 0, panel.Width, panel.Height));
+                    g.DrawImageUnscaled(panelBmp, panel.Left, panel.Top);
+                }
+            }
+
+            using var borderPen = new Pen(Theme.BorderSubtle, 1f);
+            g.DrawRectangle(borderPen, 0, 0, composite.Width - 1, composite.Height - 1);
+
+            var dir = Path.GetDirectoryName(outputPath);
+            if (!string.IsNullOrEmpty(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            composite.Save(outputPath, System.Drawing.Imaging.ImageFormat.Png);
+        }
+        finally
+        {
+            _explicitExit = true;
+            if (!IsDisposed)
+            {
+                Close();
+            }
+        }
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -2386,6 +2588,8 @@ public sealed class MainForm : Form
                 // Ignore timeout during shutdown.
             }
             _activationCts.Dispose();
+            _captureFailsafeTimer?.Stop();
+            _captureFailsafeTimer?.Dispose();
             _ramTimer.Dispose();
             _idleTimer.Dispose();
             _sleepUiTimer.Dispose();

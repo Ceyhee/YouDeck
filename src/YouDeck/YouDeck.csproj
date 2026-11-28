@@ -13,6 +13,14 @@
     <Product>YouDeck</Product>
     <Description>YouDeck - YouTube &amp; YouTube Music Desktop Studio</Description>
     <Version>3.2.0</Version>
+    <AssemblyVersion>3.2.0.0</AssemblyVersion>
+    <FileVersion>3.2.0.0</FileVersion>
+    <InformationalVersion>3.2.0</InformationalVersion>
+    <Authors>Ceyhee</Authors>
+    <Company>Ceyhee</Company>
+    <Copyright>Copyright © 2026 Ceyhee</Copyright>
+    <PackageProjectUrl>https://github.com/Ceyhee/YouDeck</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Ceyhee/YouDeck</RepositoryUrl>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">

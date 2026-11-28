@@ -1,3 +1,4 @@
+using YouDeck.Core;
 using YouDeck.Core.Settings;
 using YouDeck.UI.Controls;
 
@@ -17,7 +18,8 @@ public sealed class SystemSettingsPanel : FlowLayoutPanel
         Action onTrimRam,
         Action onOpenScreenshotsFolder,
         Action onOpenExtensionsFolder,
-        Action onLogout)
+        Action onLogout,
+        Action? onOpenAbout = null)
     {
         _settings = settings;
         FlowDirection = FlowDirection.TopDown;
@@ -79,6 +81,19 @@ public sealed class SystemSettingsPanel : FlowLayoutPanel
             Margin = PanelLayoutHelper.ScalePadding(this, 0, 2, 0, 4)
         }, 7.75f, FontStyle.Regular, isMono: true);
         Controls.Add(shortcutBox);
+
+        if (onOpenAbout is not null)
+        {
+            var btnAbout = PanelLayoutHelper.CreateButton(
+                this,
+                $"Tentang {AppMetadata.AppName} {AppMetadata.VersionTag} • oleh {AppMetadata.AuthorName}",
+                VectorIcon.Info,
+                306,
+                28);
+            btnAbout.Margin = PanelLayoutHelper.ScalePadding(this, 0, 6, 0, 2);
+            btnAbout.Click += (_, _) => onOpenAbout();
+            Controls.Add(btnAbout);
+        }
 
         ToggleSwitch AddToggle(string title, string subtitle, bool initial, Action<bool> setter)
         {

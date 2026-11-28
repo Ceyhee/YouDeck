@@ -7,3 +7,4 @@ Data/
 *.user
 *.suo
 *.log
+release/

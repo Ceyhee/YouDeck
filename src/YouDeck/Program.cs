@@ -20,6 +20,20 @@ internal static class Program
             return SelfCheckRunner.Run(logPath);
         }
 
+        var initialUrl = GetArgValue(args, "--url");
+        var initialPanel = GetArgValue(args, "--open-panel");
+        var captureShotPath = GetArgValue(args, "--capture-shot");
+
+        if (HasFlag(args, "--isolated-showcase") || !string.IsNullOrWhiteSpace(captureShotPath))
+        {
+            Application.Run(new MainForm(
+                activateEvent: null,
+                initialUrl: initialUrl,
+                initialPanelId: initialPanel,
+                captureShotPath: captureShotPath));
+            return 0;
+        }
+
         using var mutex = new Mutex(initiallyOwned: true, MutexName, out var createdNew);
         using var activateEvent = new EventWaitHandle(initialState: false, EventResetMode.AutoReset, ActivateEventName);
 
@@ -29,7 +43,7 @@ internal static class Program
             return 0;
         }
 
-        Application.Run(new MainForm(activateEvent));
+        Application.Run(new MainForm(activateEvent, initialUrl, initialPanel));
         return 0;
     }
 

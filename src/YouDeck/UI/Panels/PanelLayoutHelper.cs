@@ -12,6 +12,7 @@ internal static class PanelLayoutHelper
         var label = ThemeBinder.BindFont(new Label
         {
             Text = text.ToUpperInvariant(),
+            UseMnemonic = false,
             AutoSize = true,
             ForeColor = Theme.TextMuted,
             Tag = ThemeBinder.RoleTextMuted,
@@ -25,6 +26,7 @@ internal static class PanelLayoutHelper
         return ThemeBinder.BindFont(new Label
         {
             Text = text,
+            UseMnemonic = false,
             AutoSize = true,
             MaximumSize = owner.LogicalToDeviceUnits(new Size(maxWidthLogical, 0)),
             ForeColor = Theme.TextSecondary,

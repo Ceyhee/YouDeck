@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Restore dependencies
+        run: dotnet restore YouDeck.sln
+
+      - name: Build solution (Release)
+        run: dotnet build YouDeck.sln -c Release --no-restore
+
+      - name: Run .NET unit tests
+        run: dotnet test YouDeck.sln -c Release --no-build --verbosity normal
+
+      - name: Run JavaScript unit tests
+        run: node --test tests/js/youdeck-core.test.mjs
+
+      - name: Publish standalone win-x64 executable
+        run: dotnet publish src/YouDeck/YouDeck.csproj -c Release -r win-x64 -o publish-ci
+
+      - name: Run YouDeck self-check
+        shell: pwsh
+        run: |
+          $logPath = Join-Path $env:RUNNER_TEMP "youdeck-selfcheck.json"
+          & ./publish-ci/YouDeck.exe --self-check --self-check-log $logPath
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+          Get-Content $logPath

@@ -48,7 +48,8 @@ public enum VectorIcon
     Repeat,
     FolderOpen,
     ExternalOpen,
-    CheckCircle
+    CheckCircle,
+    Info
 }
 
 /// <summary>
@@ -396,6 +397,12 @@ public static class VectorIcons
                 case VectorIcon.CheckCircle:
                     g.DrawEllipse(pen, 2.4f, 2.4f, 11.2f, 11.2f);
                     g.DrawLines(pen, [new PointF(5.2f, 8.2f), new PointF(7.2f, 10.2f), new PointF(11f, 5.8f)]);
+                    break;
+
+                case VectorIcon.Info:
+                    g.DrawEllipse(pen, 2.4f, 2.4f, 11.2f, 11.2f);
+                    g.FillEllipse(brush, 7.1f, 4.5f, 1.8f, 1.8f);
+                    g.DrawLine(pen, 8f, 7.6f, 8f, 11.6f);
                     break;
             }
         }

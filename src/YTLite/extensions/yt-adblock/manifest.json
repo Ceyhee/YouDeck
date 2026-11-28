@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "YTLite Adblock",
+  "version": "1.0.0",
+  "description": "Lightweight YouTube network adblock for YTLite without breaking Google Sign-In.",
+  "permissions": [
+    "declarativeNetRequest"
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "yt_adblock_rules",
+        "enabled": true,
+        "path": "rules.json"
+      }
+    ]
+  }
+}

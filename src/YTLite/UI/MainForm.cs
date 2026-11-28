@@ -1,89 +1,144 @@
 using System.Diagnostics;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using YTLite.Core.Bookmarks;
+using YTLite.Core.Commands;
 using YTLite.Core.Lifecycle;
 using YTLite.Core.Navigation;
 using YTLite.Core.Settings;
 using YTLite.Services;
+using YTLite.UI.Controls;
+using YTLite.UI.Panels;
 
 namespace YTLite.UI;
 
 /// <summary>
-/// Main dark-themed WinForms shell hosting YouTube inside WebView2 with adblock,
-/// anti-lag toggles, RAM monitoring/trimming, fullscreen support, and system tray.
+/// Style-B Monochrome Obsidian Windows 11 desktop shell with custom borderless titlebar,
+/// permanent left vector-icon rail, right-docked filter/feature studio drawer, Mini-Player,
+/// Zen Mode, Sleep Timer, local timestamp bookmarks, and Ctrl+K Command Palette.
 /// </summary>
 public sealed class MainForm : Form
 {
     private const string HomeUrl = "https://www.youtube.com";
+    private const string SubsUrl = "https://www.youtube.com/feed/subscriptions";
+    private const string HistoryUrl = "https://www.youtube.com/feed/history";
+    private const string WatchLaterUrl = "https://www.youtube.com/playlist?list=WL";
 
     private readonly string _settingsPath;
+    private readonly string _bookmarksPath;
     private readonly AppSettings _settings;
+    private readonly List<VideoBookmark> _bookmarks;
     private readonly Icon _appIcon;
     private readonly IdleSuspendTracker _idleTracker = new(TimeSpan.FromSeconds(30));
+    private readonly SleepTimerController _sleepTimer = new();
+    private readonly ToolTip _toolTip = new();
 
-    private readonly Panel _toolbar;
-    private readonly Button _btnBack;
-    private readonly Button _btnForward;
-    private readonly Button _btnReload;
-    private readonly Button _btnHome;
-    private readonly Button _btnAdblock;
-    private readonly Button _btnAntiLag;
-    private readonly Label _lblRam;
-    private readonly Button _btnTrimRam;
-    private readonly Button _btnSettings;
-    private readonly ToolTip _toolTip;
+    private readonly Panel _titleBar;
+    private readonly FlowLayoutPanel _titleLeftFlow;
+    private readonly FlowLayoutPanel _titleRightFlow;
+    private readonly Panel _brandBox;
+    private readonly Label _titleLabel;
+    private readonly VectorIconButton _btnBack;
+    private readonly VectorIconButton _btnForward;
+    private readonly VectorIconButton _btnReload;
+    private readonly VectorIconButton _btnPalette;
+    private readonly VectorIconButton _pillAdblock;
+    private readonly VectorIconButton _pillCodec;
+    private readonly VectorIconButton _pillRam;
+    private readonly VectorIconButton _btnMiniPlayer;
+    private readonly VectorIconButton _btnZen;
+    private readonly VectorIconButton _btnWinMin;
+    private readonly VectorIconButton _btnWinMax;
+    private readonly VectorIconButton _btnWinClose;
+
+    private readonly Panel _leftRail;
+    private readonly VectorIconButton _railHome;
+    private readonly VectorIconButton _railSubs;
+    private readonly VectorIconButton _railHistory;
+    private readonly VectorIconButton _railWatchLater;
+    private readonly VectorIconButton _railVideoFilters;
+    private readonly VectorIconButton _railContentAdblock;
+    private readonly VectorIconButton _railPlayerTools;
+    private readonly VectorIconButton _railBookmarks;
+    private readonly VectorIconButton _railSleepTimer;
+    private readonly VectorIconButton _railScreenshot;
+    private readonly VectorIconButton _railRamTrim;
+    private readonly VectorIconButton _railSettings;
+
+    private readonly DrawerHostPanel _drawerHost;
+    private readonly VideoFilterPanel _videoFilterPanel;
+    private readonly ContentAdblockPanel _contentAdblockPanel;
+    private readonly PlayerToolsPanel _playerToolsPanel;
+    private readonly BookmarksPanel _bookmarksPanel;
+    private readonly SleepTimerPanel _sleepTimerPanel;
+    private readonly SystemSettingsPanel _systemSettingsPanel;
+
     private readonly WebView2 _webView;
     private readonly WebView2HostService _hostService;
-    private readonly ContextMenuStrip _settingsMenu;
     private readonly NotifyIcon _trayIcon;
     private readonly System.Windows.Forms.Timer _ramTimer;
     private readonly System.Windows.Forms.Timer _idleTimer;
+    private readonly System.Windows.Forms.Timer _sleepUiTimer;
+    private readonly System.Windows.Forms.Timer _settingsDebounceTimer;
 
     private readonly EventWaitHandle? _activateEvent;
     private readonly CancellationTokenSource _activationCts = new();
+    private Task? _activationListenerTask;
 
+    private int _blockedAdsCount;
     private bool _explicitExit;
     private bool _isFullscreen;
+    private bool _isZenMode;
+    private bool _isMiniPlayer;
     private bool _wasMaximizedBeforeFullscreen;
-    private FormBorderStyle _savedBorderBeforeFullscreen = FormBorderStyle.Sizable;
+    private bool _wasMaximizedBeforeMini;
+    private bool _wasMaximizedBeforeTray;
     private Rectangle _savedBoundsBeforeFullscreen;
+    private Rectangle _savedBoundsBeforeMini;
     private DateTimeOffset _ramToastUntil = DateTimeOffset.MinValue;
+    private string? _ramOverrideText;
     private bool _checkingIdleSuspend;
     private bool _measuringRam;
-    private bool _lastEffectiveForceH264 = true;
+    private bool _paletteOpen;
+    private VideoCodecMode _lastCodecMode;
 
     public MainForm(EventWaitHandle? activateEvent = null)
     {
         _activateEvent = activateEvent;
-        _settingsPath = Path.Combine(AppContext.BaseDirectory, "Data", "settings.json");
+        var dataDir = Path.Combine(AppContext.BaseDirectory, "Data");
+        _settingsPath = Path.Combine(dataDir, "settings.json");
+        _bookmarksPath = Path.Combine(dataDir, "bookmarks.json");
         _settings = SettingsStore.Load(_settingsPath);
+        _bookmarks = BookmarkStore.Load(_bookmarksPath);
+        _lastCodecMode = _settings.CodecMode;
         _appIcon = IconFactory.CreateAppIcon();
 
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
+        FormBorderStyle = FormBorderStyle.Sizable;
         Text = "YTLite";
         Icon = _appIcon;
-        BackColor = DarkColors.ToolbarBackground;
-        ForeColor = DarkColors.TextPrimary;
+        BackColor = Theme.CanvasBg;
+        ForeColor = Theme.TextPrimary;
         MinimumSize = LogicalToDeviceUnits(new Size(800, 500));
         ApplySavedWindowBounds();
 
-        _toolTip = new ToolTip();
-
-        _toolbar = new Panel
+        // 1. Unified Borderless Titlebar (38px logical)
+        _titleBar = new Panel
         {
             Dock = DockStyle.Top,
             Height = LogicalToDeviceUnits(38),
-            BackColor = DarkColors.ToolbarBackground,
-            Padding = ScalePadding(8, 5, 8, 6)
+            BackColor = Theme.ChromeBg,
+            Padding = ScalePadding(6, 5, 6, 5)
         };
-        _toolbar.Paint += (_, e) =>
+        _titleBar.Paint += (_, e) =>
         {
-            using var pen = new Pen(DarkColors.ToolbarBorder, 1);
-            e.Graphics.DrawLine(pen, 0, _toolbar.Height - 1, _toolbar.Width, _toolbar.Height - 1);
+            using var pen = new Pen(Theme.BorderHairline, 1f);
+            e.Graphics.DrawLine(pen, 0, _titleBar.Height - 1, _titleBar.Width, _titleBar.Height - 1);
         };
+        AttachWindowDrag(_titleBar);
 
-        var leftFlow = new FlowLayoutPanel
+        _titleLeftFlow = new FlowLayoutPanel
         {
             Dock = DockStyle.Left,
             AutoSize = true,
@@ -92,29 +147,66 @@ public sealed class MainForm : Form
             Margin = new Padding(0),
             Padding = new Padding(0)
         };
+        AttachWindowDrag(_titleLeftFlow);
 
-        var brandLabel = new Label
+        _brandBox = new Panel
         {
-            Text = "YTLite",
-            AutoSize = true,
-            MinimumSize = LogicalToDeviceUnits(new Size(50, 26)),
-            TextAlign = ContentAlignment.MiddleLeft,
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-            ForeColor = Color.White,
-            Margin = ScalePadding(0, 0, 6, 0)
+            Size = LogicalToDeviceUnits(new Size(74, 28)),
+            BackColor = Color.Transparent,
+            Margin = ScalePadding(2, 0, 6, 0)
         };
+        _brandBox.Paint += (_, e) =>
+        {
+            var iconPx = LogicalToDeviceUnits(16);
+            VectorIcons.Draw(
+                e.Graphics,
+                VectorIcon.BrandPlay,
+                new RectangleF(LogicalToDeviceUnits(2), (_brandBox.Height - iconPx) / 2f, iconPx, iconPx),
+                Theme.AccentRed);
+            using var font = Theme.UiFont(9.5f, FontStyle.Bold);
+            TextRenderer.DrawText(
+                e.Graphics,
+                "YTLite",
+                font,
+                new Rectangle(LogicalToDeviceUnits(22), 0, _brandBox.Width - LogicalToDeviceUnits(22), _brandBox.Height),
+                Theme.TextPrimary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        };
+        AttachWindowDrag(_brandBox);
 
-        _btnBack = CreateToolbarButton("←", 30, "Kembali (Alt+Left)");
-        _btnForward = CreateToolbarButton("→", 30, "Maju (Alt+Right)");
-        _btnReload = CreateToolbarButton("↻", 30, "Muat Ulang (F5)");
-        _btnHome = CreateToolbarButton("Beranda", 68, "Beranda YouTube");
-
+        _btnBack = CreateTitleIconButton(VectorIcon.Back, 28, "Kembali (Alt+Left)");
+        _btnForward = CreateTitleIconButton(VectorIcon.Forward, 28, "Maju (Alt+Right)");
+        _btnReload = CreateTitleIconButton(VectorIcon.Reload, 28, "Muat Ulang (F5)");
         _btnBack.Enabled = false;
         _btnForward.Enabled = false;
 
-        leftFlow.Controls.AddRange([brandLabel, _btnBack, _btnForward, _btnReload, _btnHome]);
+        _btnPalette = new VectorIconButton
+        {
+            Text = "Cari / Perintah  Ctrl+K",
+            IconKind = VectorIcon.Search,
+            Size = LogicalToDeviceUnits(new Size(176, 26)),
+            IconSizeLogical = 13,
+            CornerRadiusLogical = 6,
+            Font = Theme.UiFont(8.25f),
+            Margin = ScalePadding(6, 1, 6, 0)
+        };
+        _toolTip.SetToolTip(_btnPalette, "Buka Command Palette, cari YouTube, atau tempel URL (Ctrl+K)");
 
-        var rightFlow = new FlowLayoutPanel
+        _titleLabel = new Label
+        {
+            Dock = DockStyle.Fill,
+            Text = string.Empty,
+            TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = Theme.TextMuted,
+            Font = Theme.UiFont(8.25f),
+            AutoEllipsis = true,
+            Padding = ScalePadding(6, 0, 6, 0)
+        };
+        AttachWindowDrag(_titleLabel);
+
+        _titleLeftFlow.Controls.AddRange([_brandBox, _btnBack, _btnForward, _btnReload, _btnPalette]);
+
+        _titleRightFlow = new FlowLayoutPanel
         {
             Dock = DockStyle.Right,
             AutoSize = true,
@@ -124,39 +216,174 @@ public sealed class MainForm : Form
             Padding = new Padding(0)
         };
 
-        _btnAdblock = CreateToolbarButton("", 92, "Aktif/nonaktifkan pemblokir iklan YouTube");
-        _btnAntiLag = CreateToolbarButton("", 94, "Saklar utama Anti-Lag (H.264 & matikan efek berat)");
+        _pillAdblock = CreateTitlePill("Adblock • 0", VectorIcon.Shield, 98, "Aktif/nonaktifkan Adblock");
+        _pillCodec = CreateTitlePill("VP9", VectorIcon.PlayerTools, 72, "Mode Codec Video (klik untuk ubah)");
+        _pillRam = CreateTitlePill("RAM --", VectorIcon.RamTrim, 88, "Klik untuk Hemat RAM tanpa keluar akun");
+        _btnMiniPlayer = CreateTitleIconButton(VectorIcon.MiniPlayer, 28, "Mini-Player Always-on-Top (Ctrl+Shift+M)");
+        _btnZen = CreateTitleIconButton(VectorIcon.Zen, 28, "Zen Mode (Ctrl+Shift+T)");
 
-        _lblRam = new Label
+        _btnWinMin = CreateWindowCaptionButton(VectorIcon.WinMin, false, "Minimize");
+        _btnWinMax = CreateWindowCaptionButton(VectorIcon.WinMax, false, "Maximize / Restore");
+        _btnWinClose = CreateWindowCaptionButton(VectorIcon.WinClose, true, "Tutup");
+
+        _titleRightFlow.Controls.AddRange([
+            _pillAdblock,
+            _pillCodec,
+            _pillRam,
+            _btnMiniPlayer,
+            _btnZen,
+            _btnWinMin,
+            _btnWinMax,
+            _btnWinClose
+        ]);
+
+        _titleBar.Controls.Add(_titleLabel);
+        _titleBar.Controls.Add(_titleRightFlow);
+        _titleBar.Controls.Add(_titleLeftFlow);
+
+        // 2. Permanent Left Vector-Icon Rail (Style B, 52px logical)
+        _leftRail = new Panel
         {
-            Text = "RAM: -- MB",
-            AutoSize = true,
-            MinimumSize = LogicalToDeviceUnits(new Size(96, 26)),
-            TextAlign = ContentAlignment.MiddleCenter,
-            Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
-            ForeColor = DarkColors.TextMuted,
-            Margin = ScalePadding(6, 0, 6, 0)
+            Dock = DockStyle.Left,
+            Width = LogicalToDeviceUnits(52),
+            BackColor = Theme.ChromeBg,
+            Padding = ScalePadding(4, 8, 4, 8)
         };
-        _toolTip.SetToolTip(_lblRam, "Total pemakaian RAM YTLite + WebView2");
+        _leftRail.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Theme.BorderHairline, 1f);
+            e.Graphics.DrawLine(pen, _leftRail.Width - 1, 0, _leftRail.Width - 1, _leftRail.Height);
+        };
 
-        _btnTrimRam = CreateToolbarButton("Hemat RAM", 84, "Bersihkan cache & pangkas memori tanpa keluar akun");
-        _btnSettings = CreateToolbarButton("Pengaturan ▾", 98, "Pengaturan codec, Shorts, Focus Mode, & Tray");
+        var railTopFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BackColor = Color.Transparent
+        };
 
-        rightFlow.Controls.AddRange([_btnAdblock, _btnAntiLag, _lblRam, _btnTrimRam, _btnSettings]);
+        _railHome = CreateRailButton(VectorIcon.Home, "Beranda YouTube");
+        _railSubs = CreateRailButton(VectorIcon.Subscriptions, "Subscription");
+        _railHistory = CreateRailButton(VectorIcon.History, "Histori Tontonan");
+        _railWatchLater = CreateRailButton(VectorIcon.WatchLater, "Tonton Nanti");
 
-        _toolbar.Controls.Add(rightFlow);
-        _toolbar.Controls.Add(leftFlow);
+        var railDivider = new Panel
+        {
+            Size = new Size(LogicalToDeviceUnits(28), 1),
+            BackColor = Theme.BorderHairline,
+            Margin = ScalePadding(8, 6, 8, 6)
+        };
 
+        _railVideoFilters = CreateRailButton(VectorIcon.VideoFilters, "Studio Filter Video (Sharpen, Warna, Preset)");
+        _railContentAdblock = CreateRailButton(VectorIcon.Shield, "Filter Konten, Keyword, SponsorBlock & Adblock");
+        _railPlayerTools = CreateRailButton(VectorIcon.PlayerTools, "Pemutar, Codec 1080p/4K, Audio Booster & A-B Loop");
+        _railBookmarks = CreateRailButton(VectorIcon.Bookmark, "Bookmark & Catatan Timestamp Lokal");
+        _railSleepTimer = CreateRailButton(VectorIcon.SleepTimer, "Sleep Timer");
+
+        railTopFlow.Controls.AddRange([
+            _railHome,
+            _railSubs,
+            _railHistory,
+            _railWatchLater,
+            railDivider,
+            _railVideoFilters,
+            _railContentAdblock,
+            _railPlayerTools,
+            _railBookmarks,
+            _railSleepTimer
+        ]);
+
+        var railBottomFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Bottom,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BackColor = Color.Transparent
+        };
+
+        _railScreenshot = CreateRailButton(VectorIcon.Camera, "Screenshot Frame PNG (Ctrl+Shift+S)");
+        _railRamTrim = CreateRailButton(VectorIcon.RamTrim, "Hemat RAM (Tetap Login)");
+        _railSettings = CreateRailButton(VectorIcon.Settings, "Pengaturan Sistem & Pintasan");
+
+        railBottomFlow.Controls.AddRange([_railScreenshot, _railRamTrim, _railSettings]);
+        _leftRail.Controls.Add(railBottomFlow);
+        _leftRail.Controls.Add(railTopFlow);
+
+        // 3. Main WebView2 & Host Service (initialized before panels so lambdas never see null _hostService)
         _webView = new WebView2
         {
             Dock = DockStyle.Fill,
-            DefaultBackgroundColor = Color.FromArgb(15, 15, 15)
+            DefaultBackgroundColor = Theme.CanvasBg
+        };
+        _hostService = new WebView2HostService(_webView);
+
+        // 4. Right-Docked Studio Drawer & Panels
+        _drawerHost = new DrawerHostPanel();
+        _drawerHost.DrawerClosed += (_, _) =>
+        {
+            UpdateRailActiveStates();
+            FocusWebView();
         };
 
-        Controls.Add(_webView);
-        Controls.Add(_toolbar);
+        _videoFilterPanel = new VideoFilterPanel(
+            _settings.VideoFilters,
+            onLiveApply: () => _ = RunSafeAsync(() => _hostService.ApplyLiveConfigOnlyAsync(_settings), "LiveFilterApply"),
+            onCommitSave: ScheduleDebouncedSettingsCommit,
+            onPreviewBypass: bypass => _ = RunSafeAsync(() => _hostService.ExecuteCommandAsync("setFilterPreviewBypass", bypass), "PreviewBypass"));
 
-        _hostService = new WebView2HostService(_webView);
+        _contentAdblockPanel = new ContentAdblockPanel(
+            _settings,
+            onSettingsChanged: () => _ = RunSafeAsync(() => ApplyFullSettingsAsync(reloadIfCodecChanged: false), "ContentFilterChanged"));
+
+        _playerToolsPanel = new PlayerToolsPanel(
+            _settings,
+            onCodecChanged: prev => _ = RunSafeAsync(() => ApplyFullSettingsAsync(reloadIfCodecChanged: true, prevCodecOverride: prev), "CodecChanged"),
+            onSettingsChanged: () => _ = RunSafeAsync(() => ApplyFullSettingsAsync(reloadIfCodecChanged: false), "PlayerSettingsChanged"),
+            onLiveBoostChanged: pct => _ = RunSafeAsync(() => _hostService.ExecuteCommandAsync("setVolumeBoost", pct), "LiveBoost"),
+            onLiveSpeedChanged: spd => _ = RunSafeAsync(() => _hostService.ExecuteCommandAsync("setSpeed", spd), "LiveSpeed"),
+            getCurrentTimeSecondsAsync: async () => (await _hostService.GetCurrentVideoInfoAsync())?.CurrentTime ?? 0,
+            onSetAbLoop: (a, b) => _ = RunSafeAsync(() => _hostService.ExecuteCommandAsync("setAbLoop", a, b), "SetAbLoop"),
+            onClearAbLoop: () => _ = RunSafeAsync(() => _hostService.ExecuteCommandAsync("clearAbLoop"), "ClearAbLoop"),
+            onCaptureScreenshot: () => _ = RunSafeAsync(CaptureScreenshotAsync, "ScreenshotPanel"),
+            onTogglePiP: () => _ = RunSafeAsync(() => _hostService.ExecuteCommandAsync("togglePiP"), "TogglePiP"));
+
+        _bookmarksPanel = new BookmarksPanel(
+            _bookmarks,
+            onAddCurrentBookmark: AddCurrentVideoBookmarkAsync,
+            onOpenBookmark: bm =>
+            {
+                _hostService.Core?.Navigate(BookmarkStore.BuildWatchUrl(bm));
+                FocusWebView();
+            },
+            onDeleteBookmark: bm =>
+            {
+                _bookmarks.Remove(bm);
+                SaveBookmarksSafe();
+            });
+
+        _sleepTimerPanel = new SleepTimerPanel(
+            _sleepTimer,
+            onTimerStateChanged: UpdateStatusIndicators);
+
+        _systemSettingsPanel = new SystemSettingsPanel(
+            _settings,
+            onSettingsChanged: () => _ = RunSafeAsync(() => ApplyFullSettingsAsync(reloadIfCodecChanged: false), "SystemSettingsChanged"),
+            onTrimRam: () => _ = RunSafeAsync(TrimRamAsync, "SettingsTrimRam"),
+            onOpenScreenshotsFolder: () => OpenFolder(GetScreenshotsDirectory()),
+            onOpenExtensionsFolder: () => OpenFolder(Path.Combine(AppContext.BaseDirectory, "extensions", "custom")),
+            onLogout: () => _ = RunSafeAsync(ConfirmAndLogoutAsync, "Logout"));
+
+        // Dock order back-to-front: _titleBar -> _leftRail -> _drawerHost -> _webView
+        Controls.Add(_webView);
+        Controls.Add(_drawerHost);
+        Controls.Add(_leftRail);
+        Controls.Add(_titleBar);
+
         _hostService.PlaybackStateChanged += (_, playing) =>
         {
             if (!IsDisposed)
@@ -164,14 +391,32 @@ public sealed class MainForm : Form
                 BeginInvoke(() => _idleTracker.SetPlaying(playing, DateTimeOffset.UtcNow));
             }
         };
-
-        _settingsMenu = SettingsMenuBuilder.Build(
-            _settings,
-            onSettingsUpdatedWithReloadCheck: ApplySettingsWithReloadCheckAsync,
-            onResetCache: TrimRamAsync,
-            onResetSessionLogout: ConfirmAndLogoutAsync,
-            onOpenCustomExtensionsFolder: OpenCustomExtensionsFolder);
-        _settingsMenu.Closed += (_, _) => FocusWebView();
+        _hostService.BlockedAdsDeltaReceived += (_, delta) =>
+        {
+            if (!IsDisposed)
+            {
+                BeginInvoke(() =>
+                {
+                    _blockedAdsCount += delta;
+                    UpdateStatusIndicators();
+                    _contentAdblockPanel.UpdateBlockedCount(_blockedAdsCount);
+                });
+            }
+        };
+        _hostService.VideoEndedReceived += (_, _) =>
+        {
+            if (!IsDisposed)
+            {
+                BeginInvoke(() =>
+                {
+                    var action = _sleepTimer.TryTriggerOnVideoEnded();
+                    if (action is SleepTimerAction act)
+                    {
+                        _ = RunSafeAsync(() => ExecuteSleepActionAsync(act), "SleepTimerVideoEnded");
+                    }
+                });
+            }
+        };
 
         _trayIcon = BuildTrayIcon();
 
@@ -181,9 +426,45 @@ public sealed class MainForm : Form
         _idleTimer = new System.Windows.Forms.Timer { Interval = 5000 };
         _idleTimer.Tick += async (_, _) => await RunSafeAsync(EvaluateIdleSuspendAsync, "EvaluateIdleSuspendAsync");
 
+        _sleepUiTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+        _sleepUiTimer.Tick += async (_, _) => await RunSafeAsync(TickSleepTimerAsync, "TickSleepTimerAsync");
+        _sleepUiTimer.Start();
+
+        _settingsDebounceTimer = new System.Windows.Forms.Timer { Interval = 350 };
+        _settingsDebounceTimer.Tick += async (_, _) =>
+        {
+            _settingsDebounceTimer.Stop();
+            await RunSafeAsync(() => ApplyFullSettingsAsync(reloadIfCodecChanged: false), "DebouncedFilterSave");
+        };
+
         WireEvents();
-        UpdateToggleButtons();
+        UpdateStatusIndicators();
         StartActivationListener();
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (NativeWindowHelper.HandleNcCalcSize(Handle, ref m, _isFullscreen))
+        {
+            return;
+        }
+
+        if (m.Msg == NativeWindowHelper.WmNcHitTest)
+        {
+            base.WndProc(ref m);
+            if (!_isFullscreen && m.Result == (IntPtr)1)
+            {
+                var pt = new Point(unchecked((short)(long)m.LParam), unchecked((short)((long)m.LParam >> 16)));
+                var ht = NativeWindowHelper.HitTestResizeBorder(this, pt, LogicalToDeviceUnits(6));
+                if (ht != IntPtr.Zero)
+                {
+                    m.Result = ht;
+                }
+            }
+            return;
+        }
+
+        base.WndProc(ref m);
     }
 
     private void ApplySavedWindowBounds()
@@ -191,7 +472,7 @@ public sealed class MainForm : Form
         if (_settings.Window is null)
         {
             StartPosition = FormStartPosition.CenterScreen;
-            Size = LogicalToDeviceUnits(new Size(1280, 780));
+            Size = LogicalToDeviceUnits(new Size(1340, 820));
             return;
         }
 
@@ -209,37 +490,94 @@ public sealed class MainForm : Form
         }
     }
 
-    private Button CreateToolbarButton(string text, int minWidth, string tooltip)
+    private VectorIconButton CreateTitleIconButton(VectorIcon icon, int widthLogical, string tooltip)
     {
-        var btn = new NonSelectableButton
+        var btn = new VectorIconButton
         {
-            Text = text,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            MinimumSize = LogicalToDeviceUnits(new Size(minWidth, 26)),
-            Padding = ScalePadding(6, 1, 6, 1),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = DarkColors.ButtonBackground,
-            ForeColor = DarkColors.TextPrimary,
-            Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
-            Cursor = Cursors.Hand,
-            TabStop = false,
-            Margin = ScalePadding(2, 0, 2, 0)
+            IconKind = icon,
+            Size = LogicalToDeviceUnits(new Size(widthLogical, 26)),
+            IconSizeLogical = 14,
+            CornerRadiusLogical = 6,
+            ShowBorder = false,
+            Margin = ScalePadding(1, 1, 1, 0)
         };
-        btn.FlatAppearance.BorderSize = 0;
-        btn.FlatAppearance.MouseOverBackColor = DarkColors.ButtonHover;
-        btn.FlatAppearance.MouseDownBackColor = DarkColors.ButtonHover;
         _toolTip.SetToolTip(btn, tooltip);
         return btn;
+    }
+
+    private VectorIconButton CreateTitlePill(string text, VectorIcon icon, int widthLogical, string tooltip)
+    {
+        var btn = new VectorIconButton
+        {
+            Text = text,
+            IconKind = icon,
+            Size = LogicalToDeviceUnits(new Size(widthLogical, 26)),
+            IconSizeLogical = 13,
+            CornerRadiusLogical = 6,
+            Font = Theme.MonoFont(7.75f),
+            Margin = ScalePadding(2, 1, 2, 0)
+        };
+        _toolTip.SetToolTip(btn, tooltip);
+        return btn;
+    }
+
+    private VectorIconButton CreateWindowCaptionButton(VectorIcon icon, bool isClose, string tooltip)
+    {
+        var btn = new VectorIconButton
+        {
+            IconKind = icon,
+            Size = LogicalToDeviceUnits(new Size(34, 26)),
+            IconSizeLogical = 11,
+            CornerRadiusLogical = 5,
+            ShowBorder = false,
+            IsDangerHover = isClose,
+            Margin = ScalePadding(1, 1, 0, 0)
+        };
+        _toolTip.SetToolTip(btn, tooltip);
+        return btn;
+    }
+
+    private VectorIconButton CreateRailButton(VectorIcon icon, string tooltip)
+    {
+        var btn = new VectorIconButton
+        {
+            IconKind = icon,
+            Size = LogicalToDeviceUnits(new Size(42, 38)),
+            IconSizeLogical = 17,
+            CornerRadiusLogical = 7,
+            ShowLeftActiveBar = true,
+            ShowBorder = false,
+            Margin = ScalePadding(1, 2, 1, 2)
+        };
+        _toolTip.SetToolTip(btn, tooltip);
+        return btn;
+    }
+
+    private void AttachWindowDrag(Control ctrl)
+    {
+        ctrl.MouseDown += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left && e.Clicks == 1 && !_isFullscreen)
+            {
+                NativeWindowHelper.StartWindowDrag(Handle);
+            }
+        };
+        ctrl.MouseDoubleClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left && !_isFullscreen && !_isMiniPlayer)
+            {
+                ToggleMaximize();
+            }
+        };
     }
 
     private NotifyIcon BuildTrayIcon()
     {
         var trayMenu = new ContextMenuStrip
         {
-            Renderer = DarkColors.CreateMenuRenderer(),
-            BackColor = DarkColors.MenuBackground,
-            ForeColor = DarkColors.TextPrimary
+            Renderer = Theme.CreateMenuRenderer(),
+            BackColor = Theme.MenuBg,
+            ForeColor = Theme.TextPrimary
         };
 
         var openItem = new ToolStripMenuItem("Buka YTLite");
@@ -270,71 +608,72 @@ public sealed class MainForm : Form
 
     private void WireEvents()
     {
-        HandleCreated += (_, _) => NativeWindowHelper.ApplyDarkTitleBar(Handle);
+        HandleCreated += (_, _) => NativeWindowHelper.ApplyWindows11Chrome(Handle);
         Shown += async (_, _) => await RunSafeAsync(InitializeBrowserAsync, "InitializeBrowserAsync");
         Resize += OnFormResize;
         FormClosing += OnMainFormClosing;
 
-        _btnBack.Click += (_, _) =>
-        {
-            if (_webView.CoreWebView2 is not null && _webView.CanGoBack)
-            {
-                _webView.GoBack();
-            }
-            FocusWebView();
-        };
-        _btnForward.Click += (_, _) =>
-        {
-            if (_webView.CoreWebView2 is not null && _webView.CanGoForward)
-            {
-                _webView.GoForward();
-            }
-            FocusWebView();
-        };
-        _btnReload.Click += (_, _) =>
-        {
-            if (_webView.CoreWebView2 is not null)
-            {
-                _webView.Reload();
-            }
-            FocusWebView();
-        };
-        _btnHome.Click += (_, _) =>
-        {
-            _webView.CoreWebView2?.Navigate(HomeUrl);
-            FocusWebView();
-        };
+        _btnBack.Click += (_, _) => { if (_webView.CoreWebView2 is not null && _webView.CanGoBack) _webView.GoBack(); FocusWebView(); };
+        _btnForward.Click += (_, _) => { if (_webView.CoreWebView2 is not null && _webView.CanGoForward) _webView.GoForward(); FocusWebView(); };
+        _btnReload.Click += (_, _) => { if (_webView.CoreWebView2 is not null) _webView.Reload(); FocusWebView(); };
+        _btnPalette.Click += (_, _) => ShowCommandPalette();
 
-        _btnAdblock.Click += async (_, _) =>
+        _pillAdblock.Click += async (_, _) =>
         {
             _settings.AdblockEnabled = !_settings.AdblockEnabled;
-            UpdateToggleButtons();
-            SaveSettingsSafe();
-            await RunSafeAsync(
-                () => _hostService.ApplySettingsAsync(_settings, reloadIfCodecChanged: false, _settings.EffectiveForceH264),
-                "ToggleAdblock");
+            _contentAdblockPanel.SyncAdblockToggle();
+            await RunSafeAsync(() => ApplyFullSettingsAsync(reloadIfCodecChanged: false), "PillAdblockToggle");
             FocusWebView();
         };
+        _pillCodec.Click += (_, _) => ToggleDrawer("player-tools", "Pemutar, Codec & Audio", _playerToolsPanel);
+        _pillRam.Click += async (_, _) => { await RunSafeAsync(TrimRamAsync, "PillTrimRam"); FocusWebView(); };
 
-        _btnAntiLag.Click += async (_, _) =>
+        _btnMiniPlayer.Click += async (_, _) => { await RunSafeAsync(ToggleMiniPlayerAsync, "ToggleMiniPlayer"); FocusWebView(); };
+        _btnZen.Click += (_, _) => { ToggleZenMode(); FocusWebView(); };
+
+        _btnWinMin.Click += (_, _) => WindowState = FormWindowState.Minimized;
+        _btnWinMax.Click += (_, _) => ToggleMaximize();
+        _btnWinClose.Click += (_, _) => Close();
+
+        _railHome.Click += (_, _) => { _hostService.Core?.Navigate(HomeUrl); FocusWebView(); };
+        _railSubs.Click += (_, _) => { _hostService.Core?.Navigate(SubsUrl); FocusWebView(); };
+        _railHistory.Click += (_, _) => { _hostService.Core?.Navigate(HistoryUrl); FocusWebView(); };
+        _railWatchLater.Click += (_, _) => { _hostService.Core?.Navigate(WatchLaterUrl); FocusWebView(); };
+
+        _railVideoFilters.Click += (_, _) => ToggleDrawer("video-filters", "Studio Filter Gambar Video", _videoFilterPanel);
+        _railContentAdblock.Click += (_, _) => ToggleDrawer("content-adblock", "Filter Konten & Adblock", _contentAdblockPanel);
+        _railPlayerTools.Click += (_, _) => ToggleDrawer("player-tools", "Pemutar, Codec & Audio", _playerToolsPanel);
+        _railBookmarks.Click += (_, _) => ToggleDrawer("bookmarks", "Bookmark Timestamp Lokal", _bookmarksPanel);
+        _railSleepTimer.Click += (_, _) => ToggleDrawer("sleep-timer", "Sleep Timer", _sleepTimerPanel);
+
+        _railScreenshot.Click += async (_, _) => { await RunSafeAsync(CaptureScreenshotAsync, "RailScreenshot"); FocusWebView(); };
+        _railRamTrim.Click += async (_, _) => { await RunSafeAsync(TrimRamAsync, "RailTrimRam"); FocusWebView(); };
+        _railSettings.Click += (_, _) => ToggleDrawer("system-settings", "Pengaturan Sistem", _systemSettingsPanel);
+    }
+
+    private void ToggleDrawer(string panelId, string title, Control content)
+    {
+        if (_isMiniPlayer)
         {
-            var prevH264 = _settings.EffectiveForceH264;
-            _settings.AntiLagEnabled = !_settings.AntiLagEnabled;
-            UpdateToggleButtons();
-            SaveSettingsSafe();
-            await RunSafeAsync(
-                () => _hostService.ApplySettingsAsync(_settings, reloadIfCodecChanged: true, prevH264),
-                "ToggleAntiLag");
-            FocusWebView();
-        };
+            return;
+        }
+        _drawerHost.ShowPanel(panelId, title, content);
+        UpdateRailActiveStates();
+    }
 
-        _btnTrimRam.Click += async (_, _) =>
-        {
-            await RunSafeAsync(TrimRamAsync, "TrimRamClick");
-            FocusWebView();
-        };
+    private void ToggleMaximize()
+    {
+        WindowState = WindowState == FormWindowState.Maximized
+            ? FormWindowState.Normal
+            : FormWindowState.Maximized;
+        UpdateWindowMaxButtonIcon();
+    }
 
-        _btnSettings.Click += (_, _) => _settingsMenu.Show(_btnSettings, new Point(0, _btnSettings.Height));
+    private void UpdateWindowMaxButtonIcon()
+    {
+        _btnWinMax.IconKind = WindowState == FormWindowState.Maximized
+            ? VectorIcon.WinRestore
+            : VectorIcon.WinMax;
     }
 
     private async Task InitializeBrowserAsync()
@@ -369,6 +708,7 @@ public sealed class MainForm : Form
                     {
                         var title = core.DocumentTitle;
                         Text = string.IsNullOrWhiteSpace(title) ? "YTLite" : $"{title} - YTLite";
+                        _titleLabel.Text = string.IsNullOrWhiteSpace(title) ? string.Empty : title;
                     });
                 }
             };
@@ -466,11 +806,12 @@ public sealed class MainForm : Form
             {
                 _isFullscreen = true;
                 _wasMaximizedBeforeFullscreen = WindowState == FormWindowState.Maximized;
-                _savedBorderBeforeFullscreen = FormBorderStyle;
                 _savedBoundsBeforeFullscreen = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
 
-                _toolbar.Visible = false;
-                FormBorderStyle = FormBorderStyle.None;
+                _drawerHost.CloseDrawer();
+                _titleBar.Visible = false;
+                _leftRail.Visible = false;
+
                 if (WindowState == FormWindowState.Maximized)
                 {
                     WindowState = FormWindowState.Normal;
@@ -480,38 +821,250 @@ public sealed class MainForm : Form
             else if (!core.ContainsFullScreenElement && _isFullscreen)
             {
                 _isFullscreen = false;
-                FormBorderStyle = _savedBorderBeforeFullscreen;
                 WindowState = _wasMaximizedBeforeFullscreen ? FormWindowState.Maximized : FormWindowState.Normal;
                 if (!_wasMaximizedBeforeFullscreen)
                 {
                     Bounds = _savedBoundsBeforeFullscreen;
                 }
-                _toolbar.Visible = true;
+                _titleBar.Visible = !_isZenMode;
+                _leftRail.Visible = !_isZenMode && !_isMiniPlayer;
+                UpdateWindowMaxButtonIcon();
             }
         });
     }
 
-    private async Task ApplySettingsWithReloadCheckAsync()
+    private void ScheduleDebouncedSettingsCommit()
     {
-        var prev = _lastEffectiveForceH264;
-        _lastEffectiveForceH264 = _settings.EffectiveForceH264;
+        UpdateStatusIndicators();
+        _settingsDebounceTimer.Stop();
+        _settingsDebounceTimer.Start();
+    }
 
-        UpdateToggleButtons();
+    private async Task ApplyFullSettingsAsync(bool reloadIfCodecChanged, VideoCodecMode? prevCodecOverride = null)
+    {
+        var prevCodec = prevCodecOverride ?? _lastCodecMode;
+        _lastCodecMode = _settings.CodecMode;
+
+        UpdateStatusIndicators();
         SaveSettingsSafe();
-        await _hostService.ApplySettingsAsync(_settings, reloadIfCodecChanged: true, prev);
+        await _hostService.ApplySettingsAsync(_settings, reloadIfCodecChanged, prevCodec);
+    }
+
+    private void UpdateStatusIndicators()
+    {
+        _pillAdblock.IsActive = _settings.AdblockEnabled;
+        _pillAdblock.Text = _settings.AdblockEnabled ? $"Adblock • {_blockedAdsCount}" : "Adblock OFF";
+        _pillAdblock.StatusDotColor = _settings.AdblockEnabled ? Theme.AccentGreen : null;
+
+        _pillCodec.Text = _settings.CodecMode switch
+        {
+            VideoCodecMode.BestAuto => "AV1",
+            VideoCodecMode.LiteH264 => "H.264",
+            _ => "VP9"
+        };
+
+        UpdateRailActiveStates();
+    }
+
+    private void UpdateRailActiveStates()
+    {
+        var activeId = _drawerHost.ActivePanelId;
+        _railVideoFilters.IsActive = activeId == "video-filters";
+        _railVideoFilters.StatusDotColor = !_settings.VideoFilters.IsNeutral ? Theme.AccentGreen : null;
+
+        _railContentAdblock.IsActive = activeId == "content-adblock";
+        _railContentAdblock.StatusDotColor = _settings.AdblockEnabled ? Theme.AccentGreen : null;
+
+        _railPlayerTools.IsActive = activeId == "player-tools";
+        _railPlayerTools.StatusDotColor =
+            (_settings.VolumeBoostPercent > 100 || Math.Abs(_settings.DefaultPlaybackSpeed - 1.0) > 0.01)
+                ? Theme.AccentAmber
+                : null;
+
+        _railBookmarks.IsActive = activeId == "bookmarks";
+        _railSleepTimer.IsActive = activeId == "sleep-timer";
+        _railSleepTimer.StatusDotColor = _sleepTimer.IsActive ? Theme.AccentAmber : null;
+        _railSettings.IsActive = activeId == "system-settings";
+    }
+
+    private async Task ToggleMiniPlayerAsync()
+    {
+        if (_isFullscreen)
+        {
+            return;
+        }
+
+        if (!_isMiniPlayer)
+        {
+            _isMiniPlayer = true;
+            _wasMaximizedBeforeMini = WindowState == FormWindowState.Maximized;
+            _savedBoundsBeforeMini = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+
+            if (_isZenMode)
+            {
+                _isZenMode = false;
+                _titleBar.Visible = true;
+            }
+
+            _drawerHost.CloseDrawer();
+            _leftRail.Visible = false;
+            _btnBack.Visible = false;
+            _btnForward.Visible = false;
+            _btnReload.Visible = false;
+            _btnPalette.Visible = false;
+            _pillAdblock.Visible = false;
+            _pillCodec.Visible = false;
+            _pillRam.Visible = false;
+            _btnZen.Visible = false;
+            _btnWinMax.Visible = false;
+            _btnMiniPlayer.IsActive = true;
+            _titleBar.Height = LogicalToDeviceUnits(28);
+
+            if (WindowState == FormWindowState.Maximized)
+            {
+                WindowState = FormWindowState.Normal;
+            }
+
+            var miniSize = LogicalToDeviceUnits(new Size(480, 298));
+            MinimumSize = LogicalToDeviceUnits(new Size(320, 200));
+            var area = Screen.FromControl(this).WorkingArea;
+            var margin = LogicalToDeviceUnits(16);
+            Bounds = new Rectangle(
+                area.Right - miniSize.Width - margin,
+                area.Bottom - miniSize.Height - margin,
+                miniSize.Width,
+                miniSize.Height);
+            TopMost = true;
+
+            await _hostService.ExecuteCommandAsync("setMiniPlayerMode", true);
+        }
+        else
+        {
+            _isMiniPlayer = false;
+            await _hostService.ExecuteCommandAsync("setMiniPlayerMode", false);
+
+            TopMost = false;
+            MinimumSize = LogicalToDeviceUnits(new Size(800, 500));
+            _titleBar.Height = LogicalToDeviceUnits(38);
+            _btnBack.Visible = true;
+            _btnForward.Visible = true;
+            _btnReload.Visible = true;
+            _btnPalette.Visible = true;
+            _pillAdblock.Visible = true;
+            _pillCodec.Visible = true;
+            _pillRam.Visible = true;
+            _btnZen.Visible = true;
+            _btnWinMax.Visible = true;
+            _btnMiniPlayer.IsActive = false;
+            _leftRail.Visible = true;
+
+            Bounds = _savedBoundsBeforeMini;
+            if (_wasMaximizedBeforeMini)
+            {
+                WindowState = FormWindowState.Maximized;
+            }
+            UpdateWindowMaxButtonIcon();
+        }
+    }
+
+    private void ToggleZenMode()
+    {
+        if (_isFullscreen || _isMiniPlayer)
+        {
+            return;
+        }
+
+        _isZenMode = !_isZenMode;
+        if (_isZenMode)
+        {
+            _drawerHost.CloseDrawer();
+            _leftRail.Visible = false;
+            _titleBar.Visible = false;
+        }
+        else
+        {
+            _titleBar.Visible = true;
+            _leftRail.Visible = true;
+        }
+        _btnZen.IsActive = _isZenMode;
+    }
+
+    private async Task<bool> AddCurrentVideoBookmarkAsync(string note)
+    {
+        var info = await _hostService.GetCurrentVideoInfoAsync();
+        if (info is null || string.IsNullOrWhiteSpace(info.VideoId))
+        {
+            ShowRamBanner("Buka video dulu", Theme.AccentAmber);
+            return false;
+        }
+
+        var item = new VideoBookmark(
+            Id: Guid.NewGuid().ToString("N")[..10],
+            VideoId: info.VideoId,
+            Title: string.IsNullOrWhiteSpace(info.Title) ? info.VideoId : info.Title,
+            Channel: info.Channel,
+            TimestampSeconds: info.CurrentTime,
+            Note: note,
+            CreatedAt: DateTimeOffset.UtcNow);
+
+        _bookmarks.Add(item);
+        SaveBookmarksSafe();
+        ShowRamBanner("Bookmark disimpan", Theme.AccentGreen);
+        return true;
+    }
+
+    private async Task CaptureScreenshotAsync()
+    {
+        var bytes = await _hostService.CaptureFramePngAsync();
+        if (bytes is null || bytes.Length == 0)
+        {
+            ShowRamBanner("Gagal screenshot", Theme.AccentAmber);
+            return;
+        }
+
+        var dir = GetScreenshotsDirectory();
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, $"YTLite_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+        await File.WriteAllBytesAsync(path, bytes);
+
+        try
+        {
+            using var ms = new MemoryStream(bytes);
+            using var img = Image.FromStream(ms);
+            Clipboard.SetImage(img);
+        }
+        catch
+        {
+            // Clipboard failure is non-fatal; PNG is saved to disk.
+        }
+
+        ShowRamBanner("Screenshot PNG!", Theme.AccentGreen);
+    }
+
+    private static string GetScreenshotsDirectory() =>
+        Path.Combine(AppContext.BaseDirectory, "Data", "Screenshots");
+
+    private static void OpenFolder(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
     }
 
     private async Task TrimRamAsync()
     {
         await _hostService.TrimMemoryAsync();
-        if (IsDisposed)
+        if (!IsDisposed)
         {
-            return;
+            ShowRamBanner("RAM Bersih", Theme.AccentGreen);
         }
+    }
 
-        _ramToastUntil = DateTimeOffset.UtcNow.AddSeconds(3);
-        _lblRam.Text = "RAM dibersihkan";
-        _lblRam.ForeColor = Color.FromArgb(130, 220, 155);
+    private void ShowRamBanner(string text, Color dotColor)
+    {
+        _ramOverrideText = text;
+        _ramToastUntil = DateTimeOffset.UtcNow.AddSeconds(2.5);
+        _pillRam.Text = text;
+        _pillRam.StatusDotColor = dotColor;
     }
 
     private async Task ConfirmAndLogoutAsync()
@@ -531,50 +1084,23 @@ public sealed class MainForm : Form
         await _hostService.ClearSessionAndLogoutAsync();
     }
 
-    private static void OpenCustomExtensionsFolder()
-    {
-        var dir = Path.Combine(AppContext.BaseDirectory, "extensions", "custom");
-        Directory.CreateDirectory(dir);
-        Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
-    }
-
-    private void UpdateToggleButtons()
-    {
-        _lastEffectiveForceH264 = _settings.EffectiveForceH264;
-
-        ApplyPillStyle(_btnAdblock, "Adblock", _settings.AdblockEnabled);
-        ApplyPillStyle(_btnAntiLag, "Anti-Lag", _settings.AntiLagEnabled);
-    }
-
-    private static void ApplyPillStyle(Button button, string label, bool isOn)
-    {
-        button.Text = isOn ? $"{label}: ON" : $"{label}: OFF";
-        button.BackColor = isOn ? DarkColors.ActiveGreenBackground : DarkColors.ButtonBackground;
-        button.FlatAppearance.MouseOverBackColor = isOn ? DarkColors.ActiveGreenHover : DarkColors.ButtonHover;
-        button.FlatAppearance.MouseDownBackColor = button.FlatAppearance.MouseOverBackColor;
-    }
-
     private async Task RefreshRamLabelAsync()
     {
-        if (_measuringRam || IsDisposed)
+        if (_measuringRam || IsDisposed || DateTimeOffset.UtcNow < _ramToastUntil)
         {
             return;
         }
 
-        if (DateTimeOffset.UtcNow < _ramToastUntil)
-        {
-            return;
-        }
-
+        _ramOverrideText = null;
         _measuringRam = true;
         try
         {
             var browserPid = _hostService.BrowserProcessId;
             var mb = await Task.Run(() => MemoryMonitor.GetTotalMemoryMegabytes(browserPid));
-            if (!IsDisposed && DateTimeOffset.UtcNow >= _ramToastUntil)
+            if (!IsDisposed && DateTimeOffset.UtcNow >= _ramToastUntil && _ramOverrideText is null)
             {
-                _lblRam.Text = $"RAM: {mb} MB";
-                _lblRam.ForeColor = DarkColors.TextMuted;
+                _pillRam.Text = $"RAM {mb}M";
+                _pillRam.StatusDotColor = null;
             }
         }
         finally
@@ -632,9 +1158,127 @@ public sealed class MainForm : Form
         }
     }
 
+    private async Task TickSleepTimerAsync()
+    {
+        if (!_sleepTimer.IsActive || IsDisposed)
+        {
+            return;
+        }
+
+        if (_drawerHost.ActivePanelId == "sleep-timer")
+        {
+            _sleepTimerPanel.RefreshStatus();
+        }
+
+        var triggered = _sleepTimer.TryTriggerOnTick(DateTimeOffset.UtcNow);
+        if (triggered is SleepTimerAction act)
+        {
+            await ExecuteSleepActionAsync(act);
+        }
+    }
+
+    private async Task ExecuteSleepActionAsync(SleepTimerAction action)
+    {
+        _sleepTimerPanel.RefreshStatus();
+        UpdateStatusIndicators();
+
+        if (action == SleepTimerAction.PauseVideo)
+        {
+            await _hostService.ExecuteCommandAsync("pauseVideo");
+            ShowRamBanner("Sleep: Pause", Theme.AccentAmber);
+            return;
+        }
+
+        _explicitExit = true;
+        Close();
+    }
+
+    private void ShowCommandPalette()
+    {
+        if (_paletteOpen || IsDisposed)
+        {
+            return;
+        }
+
+        _paletteOpen = true;
+        try
+        {
+            var commands = BuildPaletteCommands();
+            using var palette = new CommandPaletteForm(commands, _bookmarks, ExecutePaletteItem);
+            palette.ShowDialog(this);
+        }
+        finally
+        {
+            _paletteOpen = false;
+            FocusWebView();
+        }
+    }
+
+    private IReadOnlyList<PaletteItem> BuildPaletteCommands() =>
+    [
+        new("nav.home", "Beranda YouTube", "Buka halaman utama YouTube", PaletteItemKind.Navigate, HomeUrl),
+        new("nav.subs", "Subscription", "Feed channel yang diikuti", PaletteItemKind.Navigate, SubsUrl),
+        new("nav.history", "Histori Tontonan", "Lihat video yang pernah ditonton", PaletteItemKind.Navigate, HistoryUrl),
+        new("nav.wl", "Tonton Nanti (Watch Later)", "Playlist Watch Later", PaletteItemKind.Navigate, WatchLaterUrl),
+        new("panel.vf", "Studio Filter Gambar Video", "Sharpen HD, brightness, contrast, gamma, preset", PaletteItemKind.Command, "panel:video-filters"),
+        new("panel.cf", "Filter Konten, Keyword & Adblock", "Shorts, SponsorBlock, blokir keyword/channel, CSS", PaletteItemKind.Command, "panel:content-adblock"),
+        new("panel.pt", "Pemutar, Codec (VP9/AV1/H.264) & Booster", "Perbaiki kualitas 1080p, Volume 300%, speed, A-B loop", PaletteItemKind.Command, "panel:player-tools"),
+        new("panel.bm", "Bookmark Timestamp Lokal", "Simpan & buka bookmark video lokal", PaletteItemKind.Command, "panel:bookmarks"),
+        new("panel.sleep", "Sleep Timer", "Atur timer pause otomatis atau tutup aplikasi", PaletteItemKind.Command, "panel:sleep-timer"),
+        new("panel.sys", "Pengaturan Sistem", "Efek berat, tray, folder, logout", PaletteItemKind.Command, "panel:system-settings"),
+        new("cmd.adblock", "Toggle Adblock", "Aktif/nonaktifkan pemblokir iklan", PaletteItemKind.Command, "cmd:toggle-adblock"),
+        new("cmd.mini", "Toggle Mini-Player Always-on-Top", "Ctrl+Shift+M", PaletteItemKind.Command, "cmd:mini-player"),
+        new("cmd.zen", "Toggle Zen Mode", "Sembunyikan chrome UI (Ctrl+Shift+T)", PaletteItemKind.Command, "cmd:zen-mode"),
+        new("cmd.shot", "Screenshot Frame Video PNG", "Ctrl+Shift+S", PaletteItemKind.Command, "cmd:screenshot"),
+        new("cmd.ram", "Hemat RAM Sekarang", "Bersihkan cache tanpa keluar akun", PaletteItemKind.Command, "cmd:trim-ram")
+    ];
+
+    private void ExecutePaletteItem(PaletteItem item)
+    {
+        switch (item.Kind)
+        {
+            case PaletteItemKind.OpenUrl:
+            case PaletteItemKind.SearchYouTube:
+            case PaletteItemKind.Navigate:
+            case PaletteItemKind.Bookmark:
+                _hostService.Core?.Navigate(item.Payload);
+                break;
+
+            case PaletteItemKind.Command:
+                switch (item.Payload)
+                {
+                    case "panel:video-filters": ToggleDrawer("video-filters", "Studio Filter Gambar Video", _videoFilterPanel); break;
+                    case "panel:content-adblock": ToggleDrawer("content-adblock", "Filter Konten & Adblock", _contentAdblockPanel); break;
+                    case "panel:player-tools": ToggleDrawer("player-tools", "Pemutar, Codec & Audio", _playerToolsPanel); break;
+                    case "panel:bookmarks": ToggleDrawer("bookmarks", "Bookmark Timestamp Lokal", _bookmarksPanel); break;
+                    case "panel:sleep-timer": ToggleDrawer("sleep-timer", "Sleep Timer", _sleepTimerPanel); break;
+                    case "panel:system-settings": ToggleDrawer("system-settings", "Pengaturan Sistem", _systemSettingsPanel); break;
+                    case "cmd:toggle-adblock":
+                        _settings.AdblockEnabled = !_settings.AdblockEnabled;
+                        _contentAdblockPanel.SyncAdblockToggle();
+                        _ = RunSafeAsync(() => ApplyFullSettingsAsync(reloadIfCodecChanged: false), "PaletteToggleAdblock");
+                        break;
+                    case "cmd:mini-player":
+                        _ = RunSafeAsync(ToggleMiniPlayerAsync, "PaletteMiniPlayer");
+                        break;
+                    case "cmd:zen-mode":
+                        ToggleZenMode();
+                        break;
+                    case "cmd:screenshot":
+                        _ = RunSafeAsync(CaptureScreenshotAsync, "PaletteScreenshot");
+                        break;
+                    case "cmd:trim-ram":
+                        _ = RunSafeAsync(TrimRamAsync, "PaletteTrimRam");
+                        break;
+                }
+                break;
+        }
+    }
+
     private void OnFormResize(object? sender, EventArgs e)
     {
-        if (WindowState == FormWindowState.Minimized && _settings.MinimizeToTray && !_isFullscreen)
+        UpdateWindowMaxButtonIcon();
+        if (WindowState == FormWindowState.Minimized && _settings.MinimizeToTray && !_isFullscreen && !_isMiniPlayer)
         {
             HideToTray();
         }
@@ -642,6 +1286,10 @@ public sealed class MainForm : Form
 
     private void HideToTray()
     {
+        _wasMaximizedBeforeTray = RestoreBounds != Rectangle.Empty &&
+            Bounds.Width >= Screen.FromControl(this).WorkingArea.Width &&
+            Bounds.Height >= Screen.FromControl(this).WorkingArea.Height;
+        _ramTimer.Stop();
         ShowInTaskbar = false;
         Hide();
         _idleTracker.SetInTray(true, DateTimeOffset.UtcNow);
@@ -657,9 +1305,11 @@ public sealed class MainForm : Form
         Show();
         if (WindowState == FormWindowState.Minimized)
         {
-            WindowState = FormWindowState.Normal;
+            WindowState = _wasMaximizedBeforeTray ? FormWindowState.Maximized : FormWindowState.Normal;
         }
 
+        _ramTimer.Start();
+        UpdateWindowMaxButtonIcon();
         NativeWindowHelper.BringWindowToFront(Handle);
         FocusWebView();
     }
@@ -673,18 +1323,38 @@ public sealed class MainForm : Form
             return;
         }
 
-        var rect = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-        _settings.Window = new WindowBounds(
-            rect.X,
-            rect.Y,
-            rect.Width,
-            rect.Height,
-            WindowState == FormWindowState.Maximized);
+        if (_isMiniPlayer)
+        {
+            _settings.Window = new WindowBounds(
+                _savedBoundsBeforeMini.X,
+                _savedBoundsBeforeMini.Y,
+                _savedBoundsBeforeMini.Width,
+                _savedBoundsBeforeMini.Height,
+                _wasMaximizedBeforeMini);
+        }
+        else if (WindowState == FormWindowState.Minimized)
+        {
+            var r = RestoreBounds;
+            _settings.Window = new WindowBounds(r.X, r.Y, r.Width, r.Height, _wasMaximizedBeforeTray);
+        }
+        else
+        {
+            var rect = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            _settings.Window = new WindowBounds(
+                rect.X,
+                rect.Y,
+                rect.Width,
+                rect.Height,
+                WindowState == FormWindowState.Maximized);
+        }
 
         SaveSettingsSafe();
+        SaveBookmarksSafe();
 
         _ramTimer.Stop();
         _idleTimer.Stop();
+        _sleepUiTimer.Stop();
+        _settingsDebounceTimer.Stop();
         _activationCts.Cancel();
         _trayIcon.Visible = false;
     }
@@ -701,9 +1371,21 @@ public sealed class MainForm : Form
         }
     }
 
+    private void SaveBookmarksSafe()
+    {
+        try
+        {
+            BookmarkStore.Save(_bookmarksPath, _bookmarks);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Failed saving bookmarks", ex);
+        }
+    }
+
     private void FocusWebView()
     {
-        if (!IsDisposed && !_webView.IsDisposed && _webView.Visible)
+        if (!IsDisposed && !_webView.IsDisposed && _webView.Visible && !_paletteOpen)
         {
             _webView.Focus();
         }
@@ -728,7 +1410,7 @@ public sealed class MainForm : Form
             return;
         }
 
-        Task.Run(() =>
+        _activationListenerTask = Task.Run(() =>
         {
             WaitHandle[] handles = [_activateEvent, _activationCts.Token.WaitHandle];
             while (!_activationCts.IsCancellationRequested)
@@ -756,6 +1438,45 @@ public sealed class MainForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (keyData == (Keys.Control | Keys.K))
+        {
+            ShowCommandPalette();
+            return true;
+        }
+
+        if (keyData == (Keys.Control | Keys.Shift | Keys.M))
+        {
+            _ = RunSafeAsync(ToggleMiniPlayerAsync, "ShortcutMiniPlayer");
+            return true;
+        }
+
+        if (keyData == (Keys.Control | Keys.Shift | Keys.T))
+        {
+            ToggleZenMode();
+            return true;
+        }
+
+        if (keyData == (Keys.Control | Keys.Shift | Keys.S))
+        {
+            _ = RunSafeAsync(CaptureScreenshotAsync, "ShortcutScreenshot");
+            return true;
+        }
+
+        if (keyData == Keys.Escape && !_isFullscreen)
+        {
+            if (_isZenMode)
+            {
+                ToggleZenMode();
+                FocusWebView();
+                return true;
+            }
+            if (_drawerHost.Visible)
+            {
+                _drawerHost.CloseDrawer();
+                return true;
+            }
+        }
+
         if (keyData == (Keys.Alt | Keys.Left))
         {
             if (_webView.CoreWebView2 is not null && _webView.CanGoBack)
@@ -790,31 +1511,31 @@ public sealed class MainForm : Form
     {
         if (disposing)
         {
+            _activationCts.Cancel();
+            try
+            {
+                _activationListenerTask?.Wait(300);
+            }
+            catch
+            {
+                // Ignore timeout during shutdown.
+            }
             _activationCts.Dispose();
             _ramTimer.Dispose();
             _idleTimer.Dispose();
+            _sleepUiTimer.Dispose();
+            _settingsDebounceTimer.Dispose();
             _trayIcon.Dispose();
-            _settingsMenu.Dispose();
             _toolTip.Dispose();
             _appIcon.Dispose();
         }
         base.Dispose(disposing);
     }
 
-    private Padding ScalePadding(int left, int top, int right, int bottom)
-    {
-        return new Padding(
+    private Padding ScalePadding(int left, int top, int right, int bottom) =>
+        new(
             LogicalToDeviceUnits(left),
             LogicalToDeviceUnits(top),
             LogicalToDeviceUnits(right),
             LogicalToDeviceUnits(bottom));
-    }
-
-    private sealed class NonSelectableButton : Button
-    {
-        public NonSelectableButton()
-        {
-            SetStyle(ControlStyles.Selectable, false);
-        }
-    }
 }

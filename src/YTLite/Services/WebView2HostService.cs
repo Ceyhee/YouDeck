@@ -8,9 +8,18 @@ using YTLite.Core.Settings;
 
 namespace YTLite.Services;
 
+public sealed record VideoInfoSnapshot(
+    string VideoId,
+    string Title,
+    string Channel,
+    int CurrentTime,
+    int Duration,
+    double PlaybackRate,
+    bool Paused);
+
 /// <summary>
 /// Manages WebView2 environment creation, clean Edge UA/CDP masking, MV3 extension lifecycle,
-/// script injection, RAM trimming, and tray suspension.
+/// script injection, command bridge, RAM trimming, and tray suspension.
 /// </summary>
 public sealed class WebView2HostService
 {
@@ -34,10 +43,10 @@ public sealed class WebView2HostService
     public CoreWebView2Environment? Environment => _environment;
     public CoreWebView2? Core => _webView.CoreWebView2;
     public int BrowserProcessId => _webView.CoreWebView2 is null ? 0 : unchecked((int)_webView.CoreWebView2.BrowserProcessId);
-    public string? BuiltInAdblockExtensionName => _builtInAdblockExtension?.Name;
-    public bool IsBuiltInAdblockEnabled => _builtInAdblockExtension?.IsEnabled ?? false;
 
     public event EventHandler<bool>? PlaybackStateChanged;
+    public event EventHandler<int>? BlockedAdsDeltaReceived;
+    public event EventHandler? VideoEndedReceived;
 
     public async Task InitializeAsync(AppSettings settings)
     {
@@ -97,10 +106,29 @@ public sealed class WebView2HostService
         }
     }
 
+    public async Task ApplyLiveConfigOnlyAsync(AppSettings settings)
+    {
+        var core = _webView.IsDisposed ? null : _webView.CoreWebView2;
+        if (core is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var configJson = ScriptConfigBuilder.BuildConfigJson(settings);
+            await core.ExecuteScriptAsync($"window.__YTLITE_APPLY_CONFIG__?.({configJson});");
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("ApplyLiveConfigOnlyAsync failed", ex);
+        }
+    }
+
     public async Task ApplySettingsAsync(
         AppSettings settings,
         bool reloadIfCodecChanged,
-        bool previousEffectiveForceH264)
+        VideoCodecMode previousCodecMode)
     {
         var core = _webView.IsDisposed ? null : _webView.CoreWebView2;
         if (core is null)
@@ -127,7 +155,7 @@ public sealed class WebView2HostService
             var configJson = ScriptConfigBuilder.BuildConfigJson(settings);
             await core.ExecuteScriptAsync($"window.__YTLITE_APPLY_CONFIG__?.({configJson});");
 
-            if (reloadIfCodecChanged && previousEffectiveForceH264 != settings.EffectiveForceH264)
+            if (reloadIfCodecChanged && previousCodecMode != settings.CodecMode)
             {
                 core.Reload();
             }
@@ -135,6 +163,103 @@ public sealed class WebView2HostService
         catch (Exception ex)
         {
             AppLogger.Error("ApplySettingsAsync failed", ex);
+        }
+    }
+
+    public async Task ExecuteCommandAsync(string methodName, params object?[] args)
+    {
+        var core = _webView.IsDisposed ? null : _webView.CoreWebView2;
+        if (core is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var serializedArgs = string.Join(", ", args.Select(static a => JsonSerializer.Serialize(a)));
+            await core.ExecuteScriptAsync($"window.__YTLITE_CMD__?.{methodName}?.({serializedArgs});");
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"ExecuteCommandAsync({methodName}) failed: {ex.Message}");
+        }
+    }
+
+    public async Task<VideoInfoSnapshot?> GetCurrentVideoInfoAsync()
+    {
+        var core = _webView.IsDisposed ? null : _webView.CoreWebView2;
+        if (core is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var raw = await core.ExecuteScriptAsync("window.__YTLITE_CMD__?.getVideoInfo?.() ?? null");
+            if (string.IsNullOrWhiteSpace(raw) || raw == "null")
+            {
+                return null;
+            }
+
+            using var doc = JsonDocument.Parse(raw);
+            var r = doc.RootElement;
+            if (r.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            return new VideoInfoSnapshot(
+                VideoId: r.TryGetProperty("videoId", out var vid) ? vid.GetString() ?? "" : "",
+                Title: r.TryGetProperty("title", out var title) ? title.GetString() ?? "" : "",
+                Channel: r.TryGetProperty("channel", out var chan) ? chan.GetString() ?? "" : "",
+                CurrentTime: r.TryGetProperty("currentTime", out var ct) && ct.TryGetInt32(out var cti) ? cti : 0,
+                Duration: r.TryGetProperty("duration", out var dur) && dur.TryGetInt32(out var duri) ? duri : 0,
+                PlaybackRate: r.TryGetProperty("playbackRate", out var pr) && pr.TryGetDouble(out var prd) ? prd : 1.0,
+                Paused: r.TryGetProperty("paused", out var pa) && pa.ValueKind == JsonValueKind.True);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"GetCurrentVideoInfoAsync failed: {ex.Message}");
+            return null;
+        }
+    }
+
+    public async Task<byte[]?> CaptureFramePngAsync()
+    {
+        var core = _webView.IsDisposed ? null : _webView.CoreWebView2;
+        if (core is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var raw = await core.ExecuteScriptAsync("window.__YTLITE_CMD__?.captureFramePng?.() ?? null");
+            if (!string.IsNullOrWhiteSpace(raw) && raw != "null")
+            {
+                using var doc = JsonDocument.Parse(raw);
+                var root = doc.RootElement;
+                if (root.TryGetProperty("ok", out var okProp) &&
+                    okProp.ValueKind == JsonValueKind.True &&
+                    root.TryGetProperty("dataUrl", out var dataProp))
+                {
+                    var dataUrl = dataProp.GetString();
+                    const string prefix = "data:image/png;base64,";
+                    if (!string.IsNullOrEmpty(dataUrl) && dataUrl.StartsWith(prefix, StringComparison.Ordinal))
+                    {
+                        return Convert.FromBase64String(dataUrl[prefix.Length..]);
+                    }
+                }
+            }
+
+            using var ms = new MemoryStream();
+            await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, ms);
+            return ms.ToArray();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("CaptureFramePngAsync failed", ex);
+            return null;
         }
     }
 
@@ -191,7 +316,7 @@ public sealed class WebView2HostService
 
     public async Task<bool> QueryIsPlayingAsync()
     {
-        var core = _webView.CoreWebView2;
+        var core = _webView.IsDisposed ? null : _webView.CoreWebView2;
         if (core is null)
         {
             return false;
@@ -211,7 +336,7 @@ public sealed class WebView2HostService
 
     public async Task<bool> TrySuspendAsync()
     {
-        var core = _webView.CoreWebView2;
+        var core = _webView.IsDisposed ? null : _webView.CoreWebView2;
         if (core is null)
         {
             return false;
@@ -237,6 +362,11 @@ public sealed class WebView2HostService
 
     public void Resume()
     {
+        if (_webView.IsDisposed)
+        {
+            return;
+        }
+
         var core = _webView.CoreWebView2;
         _webView.Visible = true;
         if (core is not null)
@@ -293,12 +423,28 @@ public sealed class WebView2HostService
         {
             using var doc = JsonDocument.Parse(e.WebMessageAsJson);
             var root = doc.RootElement;
-            if (root.TryGetProperty("type", out var typeProp) &&
-                string.Equals(typeProp.GetString(), "playback", StringComparison.Ordinal) &&
+            if (!root.TryGetProperty("type", out var typeProp))
+            {
+                return;
+            }
+
+            var type = typeProp.GetString();
+            if (string.Equals(type, "playback", StringComparison.Ordinal) &&
                 root.TryGetProperty("playing", out var playingProp) &&
                 (playingProp.ValueKind is JsonValueKind.True or JsonValueKind.False))
             {
                 PlaybackStateChanged?.Invoke(this, playingProp.GetBoolean());
+            }
+            else if (string.Equals(type, "stats", StringComparison.Ordinal) &&
+                     root.TryGetProperty("blockedDelta", out var deltaProp) &&
+                     deltaProp.TryGetInt32(out var delta) &&
+                     delta > 0)
+            {
+                BlockedAdsDeltaReceived?.Invoke(this, delta);
+            }
+            else if (string.Equals(type, "videoEnded", StringComparison.Ordinal))
+            {
+                VideoEndedReceived?.Invoke(this, EventArgs.Empty);
             }
         }
         catch

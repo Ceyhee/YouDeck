@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -7,8 +8,8 @@ namespace YTLite.Services;
 
 /// <summary>
 /// Headless/off-screen live WebView2 verification invoked via `YTLite.exe --self-check`.
-/// Verifies MV3 extension loading, clean Edge UA/CDP override, YouTube injection & H.264 forcing,
-/// and Google Sign-In reachability without "browser or app may not be secure" rejection.
+/// Verifies MV3 extension loading, clean Edge UA/CDP override, BalancedVp9 codec behavior
+/// (blocking AV1 while keeping VP9 & H.264), v2 command bridge, and Google Sign-In reachability.
 /// </summary>
 public static class SelfCheckRunner
 {
@@ -93,9 +94,12 @@ public static class SelfCheckRunner
                 await Task.Delay(250);
             }
 
-            var vp9Blocked = await EvalBoolAsync(core, "!MediaSource.isTypeSupported('video/webm; codecs=\"vp9\"')");
             var av1Blocked = await EvalBoolAsync(core, "!MediaSource.isTypeSupported('video/mp4; codecs=\"av01.0.04M.08\"')");
+            var vp9Allowed = await EvalBoolAsync(core, "MediaSource.isTypeSupported('video/webm; codecs=\"vp9\"')");
             var h264Allowed = await EvalBoolAsync(core, "MediaSource.isTypeSupported('video/mp4; codecs=\"avc1.42E01E\"')");
+            var commandBridgeReady = await EvalBoolAsync(
+                core,
+                "Boolean(window.__YTLITE_CMD__ && typeof window.__YTLITE_CMD__.setVolumeBoost === 'function' && typeof window.__YTLITE_CMD__.captureFramePng === 'function')");
             var uaHasWebView2 = await EvalBoolAsync(
                 core,
                 "(navigator.userAgentData?.brands || []).some(b => /WebView2/i.test(b.brand)) || /WebView/i.test(navigator.userAgent)");
@@ -150,9 +154,10 @@ public static class SelfCheckRunner
                 !uaHasWebView2 &&
                 youtubeLoaded &&
                 ytInjected &&
-                vp9Blocked &&
                 av1Blocked &&
+                vp9Allowed &&
                 h264Allowed &&
+                commandBridgeReady &&
                 googleAuthLoaded &&
                 !ytInjectedOnAuth &&
                 !googleAuthBlocked;
@@ -166,9 +171,10 @@ public static class SelfCheckRunner
                 youtubeLoaded,
                 youtubeNavStatus,
                 ytLiteInjectedOnYouTube = ytInjected,
-                vp9Blocked,
                 av1Blocked,
+                vp9Allowed,
                 h264Allowed,
+                commandBridgeReady,
                 googleAuthLoaded,
                 googleNavStatus,
                 googleAuthHasEmailInput,
@@ -196,7 +202,7 @@ public static class SelfCheckRunner
             {
                 try
                 {
-                    using var proc = System.Diagnostics.Process.GetProcessById(browserPid);
+                    using var proc = Process.GetProcessById(browserPid);
                     proc.WaitForExit(3000);
                 }
                 catch
@@ -240,7 +246,6 @@ public static class SelfCheckRunner
                 (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled ||
                  e.WebErrorStatus == CoreWebView2WebErrorStatus.ConnectionAborted))
             {
-                // Redirects (e.g. Google ServiceLogin -> /v3/signin/identifier) abort the initial hop.
                 return;
             }
 

@@ -110,7 +110,7 @@ Jendela ringkas mengambang di atas aplikasi lain untuk menonton atau memutar mus
 
 | File | Keterangan | Ukuran | SHA-256 |
 | :--- | :--- | :---: | :--- |
-| `YouDeck-Rust-v4.0.0-win-x64.zip` | Arsip portabel Windows x64 (tanpa folder `Data/`) | `10.066.953` bytes (~9,60 MB) | `A93F3F5EEF586C8B6A7A1500F8135866F3780B8931021E7DFD2BAB43D94A7334` |
+| `YouDeck-Rust-v4.0.0-win-x64.zip` | Arsip portabel Windows x64 (berisi folder `YouDeck/`, tanpa `Data/`) | `10.066.981` bytes (~9,60 MB) | `60638FFF3A3881DF0EBA18AD13E9647C5107E3BE3FC6457519367D3B1DF5DC28` |
 | `YouDeck.exe` | Executable Rust Win32 + Dual-WebView2 x64 | `11.385.344` bytes (~10,86 MB) | `D144BEB2D7E7FE8600CD7530A5117B5F868A302BFF89DF21F25FFB0C6D2E52F2` |
 | `WebView2Loader.dll` | Microsoft Edge WebView2 Loader x64 | `195.424` bytes | `37996D81F0F3A13E93549F74F722FCE25D70B00E93E4A470C34B75D7231BFD1D` |
 | `SHA256SUMS-Rust-v4.0.0.txt` | Daftar hash SHA-256 resmi | `403` bytes | Tersedia pada aset Release |

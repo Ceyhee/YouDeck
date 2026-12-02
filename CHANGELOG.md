@@ -6,6 +6,25 @@ Format mengacu pada [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan
 
 ---
 
+## [4.0.0] — 2026-12-02
+
+### Ditambahkan
+- **Arsitektur Baru Rust Win32 + Dual-WebView2 (`rust/youdeck-rust`)**: Klien desktop Windows x64 native yang lebih ringan (`~10,86 MB`) dengan dua host WebView2 terpisah (Chrome UI & Konten YouTube/YT Music) dan ekstensi MV3 bawaan (YouDeck Adblock + uBlock Origin Lite).
+- **Pemisahan Pengaturan YouTube & YouTube Music**:
+  - Panel **YouTube** memiliki 3 sub-tab terpisah: *Pemutar* (Resolusi Video YouTube `Auto`–`4K 2160p`–`144p`, kecepatan putar, Auto Theater, A-B Loop, PiP, screenshot, salin URL+timestamp), *Filter Video*, dan *Konten & Adblock*.
+  - Panel **YT Music** memiliki 2 sub-tab khusus: *Pengaturan* (termasuk pengatur **Resolusi Video YT Music** `Auto`–`1080p`–`144p` yang independen dari YouTube, Mode Audio-Only, Bar Musik Bawah, Auto-Confirm *"Still Listening"*, Skip Disliked, Ambient Glow, Gaya Lirik, mode awal aplikasi) dan *Lirik Sinkron* (LrcLib klik-untuk-lompat).
+  - Panel **Audio & EQ Global** menyatukan Studio 10-Band EQ vertikal, Dynamics Compressor, Volume Boost Global (100%–300%), dan Sleep Timer Global untuk YouTube maupun YouTube Music.
+- **Toolbar Ringkas & Dock 7 Hub**: Menyederhanakan bilah atas dan merampingkan dock dari 14 ikon menjadi 7 hub utama (`YouTube`, `YT Music`, `Audio & EQ`, `Performa`, `Bookmark`, `Tampilan`, `Sistem`) beserta migrasi otomatis dari `settings.json` lama.
+- **Pengujian Otomatis**: 14 unit test Rust, `--self-check --isolated`, dan `--stability-test --isolated` (audit minimize/restore, maximize/restore, shrink, Mini Player, 10 rute drawer/sub-tab, 4 preset layout, Mode Zen, dan Fullscreen).
+
+### Diperbaiki
+- **Pembatalan Switch YouTube ↔ YT Music**: Memperbaiki bug di mana tab aktif dan Music Bar tetap berpindah meskipun pengguna menekan *Cancel* pada dialog *"Leave site?"*; klik tab mode yang sudah aktif juga tidak lagi memuat ulang halaman.
+- **Resolusi Video YouTube & YT Music**: Menambahkan dukungan `144p` (`tiny`), reset kembali ke `Auto`, serta deteksi ID video dari `player.getVideoData()` agar pengaturan resolusi bekerja di halaman YouTube Music tanpa parameter `?v=`.
+- **Filter Video "Bandingkan Original"**: Memperbaiki ketidaksesuaian nama perintah (`setFilterPreviewBypass`) dan auto-reset bypass saat pengguna mengubah filter atau menutup panel.
+- **Stabilitas Win32 & WebView2**: Memperbaiki penyimpanan posisi jendela *maximized*, transisi Fullscreen dari *maximized*, *race condition* registrasi skrip doc-start, *auto-hide taskbar*, fokus `Ctrl+K`, serta kontras masthead YouTube.
+
+---
+
 ## [3.2.0] — 2026-11-28
 
 ### Ditambahkan

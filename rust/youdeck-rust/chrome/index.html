@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>YouDeck v4.0.0</title>
+<style>
+/*__YOUDECK_CHROME_CSS__*/
+</style>
+</head>
+<body>
+<div id="app-shell">
+  <header id="titlebar" role="banner">
+    <div id="tb-left-group" class="tb-group">
+      <div id="tb-left" class="tb-section"></div>
+      <div id="tb-nav" class="tb-section"></div>
+      <div id="tb-mode" class="tb-section"></div>
+    </div>
+    <div id="tb-center" class="tb-drag" title="Seret untuk memindahkan jendela, klik ganda untuk Maximize">
+      <div id="tb-search" class="search-pill">
+        <span class="search-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>
+        </span>
+        <input id="search-input" type="text" aria-label="Cari YouTube atau masukkan URL" placeholder="Cari YouTube atau masukkan URL..." />
+        <button id="btn-palette-hint" class="kbd-chip" type="button" title="Command Palette (Ctrl+K)" aria-label="Buka Command Palette">Ctrl K</button>
+      </div>
+      <button id="btn-search-compact" class="icon-btn search-compact-btn" type="button" title="Cari / Command Palette (Ctrl+K)" aria-label="Cari atau buka Command Palette">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>
+      </button>
+      <span id="mini-title-text" class="mini-title-text">YouDeck</span>
+    </div>
+    <div id="tb-right-group" class="tb-group">
+      <div id="tb-status" class="tb-section"></div>
+      <div id="tb-right" class="tb-section"></div>
+    </div>
+    <div id="toast-pill" role="status" aria-live="polite"></div>
+  </header>
+
+  <section id="command-palette" aria-label="Command Palette" aria-hidden="true">
+    <div class="palette-inner">
+      <div class="palette-input-row">
+        <span class="kbd-chip static">Ctrl K</span>
+        <input id="palette-input" type="text" aria-label="Ketik perintah atau pencarian" placeholder="Ketik perintah, panel, tema, atau cari video..." />
+        <button id="palette-close" class="kbd-chip" type="button" title="Tutup (Esc)" aria-label="Tutup Command Palette">Esc</button>
+      </div>
+      <div id="palette-list" class="palette-list" role="listbox"></div>
+    </div>
+  </section>
+
+  <div id="workspace">
+    <div id="mid-area">
+      <div id="stage-row">
+        <div id="content-frame">
+          <div id="content-slot">
+            <div class="stage-placeholder">
+              <div class="brand-badge large" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><polygon points="8,5 19,12 8,19" fill="currentColor" stroke="none"/></svg>
+              </div>
+              <div class="stage-title">YouDeck Studio</div>
+              <div class="stage-sub">Menyiapkan ruang kerja WebView2...</div>
+            </div>
+          </div>
+        </div>
+        <aside id="drawer-panel" aria-label="Panel Pengaturan">
+          <div class="drawer-header">
+            <div class="drawer-title-wrap">
+              <div id="drawer-title" class="drawer-title">Panel</div>
+              <div id="drawer-sub" class="drawer-sub">Pengaturan aktif real-time</div>
+            </div>
+            <button id="drawer-close" class="icon-btn" type="button" title="Tutup Panel (Esc)" aria-label="Tutup Panel"></button>
+          </div>
+          <div id="drawer-body" class="drawer-body"></div>
+        </aside>
+      </div>
+
+      <footer id="music-bar" aria-label="Kontrol YouTube Music">
+        <div class="music-meta">
+          <div class="music-art-wrap">
+            <img id="music-art" class="music-art" src="" alt="" />
+            <span id="music-art-fallback" class="music-art-fallback" aria-hidden="true"></span>
+          </div>
+          <div class="music-text">
+            <div id="music-title" class="music-title">YouTube Music</div>
+            <div id="music-artist" class="music-artist">Siap diputar</div>
+          </div>
+        </div>
+        <div class="music-actions">
+          <button class="icon-btn" id="music-prev-btn" type="button" data-cmd="musicPrev" title="Sebelumnya" aria-label="Lagu sebelumnya"></button>
+          <button class="icon-btn active" id="music-play-btn" type="button" data-cmd="musicTogglePlay" title="Putar / Jeda" aria-label="Putar atau jeda"></button>
+          <button class="icon-btn" id="music-next-btn" type="button" data-cmd="musicNext" title="Berikutnya" aria-label="Lagu berikutnya"></button>
+          <button class="icon-btn" id="music-like-btn" type="button" data-cmd="musicToggleLike" title="Suka" aria-label="Sukai lagu"></button>
+          <button class="icon-btn" id="music-shuffle-btn" type="button" data-cmd="musicToggleShuffle" title="Acak" aria-label="Acak urutan"></button>
+          <button class="icon-btn" id="music-repeat-btn" type="button" data-cmd="musicToggleRepeat" title="Ulangi" aria-label="Mode ulangi"></button>
+          <button id="music-lyrics-btn" class="stat-pill" type="button" title="Buka Lirik Sinkron" aria-label="Buka Lirik Sinkron"></button>
+        </div>
+      </footer>
+    </div>
+
+    <nav id="dock-shell" aria-label="Navigasi Panel">
+      <div id="dock-quick-menu" role="menu" aria-label="Pengaturan Cepat Dock">
+        <span class="qm-label">Posisi Dock</span>
+        <button class="chip" type="button" data-dock-pos="left">Kiri</button>
+        <button class="chip" type="button" data-dock-pos="right">Kanan</button>
+        <button class="chip" type="button" data-dock-pos="bottom">Bawah</button>
+        <button class="chip" type="button" data-dock-pos="top">Atas</button>
+        <button id="dock-compact-toggle" class="chip" type="button">Kompak</button>
+        <button id="dock-open-appearance" class="chip" type="button">Tampilan</button>
+      </div>
+      <div id="dock-pill"></div>
+    </nav>
+  </div>
+</div>
+
+<script>
+/*__YOUDECK_CHROME_JS__*/
+</script>
+</body>
+</html>
